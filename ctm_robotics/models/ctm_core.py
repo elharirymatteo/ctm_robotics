@@ -43,7 +43,15 @@ class CTMCore(nn.Module):
         synch_decay: float = 0.9,
         n_ticks: int = 20,
         input_hidden: int = 128,
+        use_post_norm: bool = True,
     ):
+        """Args:
+            use_post_norm: when True (default, matches L1) applies LayerNorm to
+                NLM outputs. When False uses Identity. The LayerNorm mean-centers
+                across the d_model dimension, which empirically collapses the
+                sync representation under PPO RL with constant-input ticks
+                (sync std observed at 1e-4 when tanh-NLM outputs uniform).
+        """
         super().__init__()
         self.obs_dim = obs_dim
         self.d_model = d_model
@@ -63,7 +71,7 @@ class CTMCore(nn.Module):
         self.sync_head = SynchronizationHead(d_model, n_synch_out, synch_window, synch_decay)
 
         self.init_post_act = nn.Parameter(torch.randn(1, d_model) * 0.1)
-        self.post_norm = nn.LayerNorm(d_model)
+        self.post_norm = nn.LayerNorm(d_model) if use_post_norm else nn.Identity()
 
         self.last_sync_repr = None
         self.last_post_act_seq = None
