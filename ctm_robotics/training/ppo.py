@@ -86,6 +86,7 @@ class PPOTrainer:
         self.total_steps = 0
         self._best_return       = float("-inf")
         self._best_policy_state = None
+        self.eval_checkpoints: List[dict] = []
 
         os.makedirs(train_config.log_dir, exist_ok=True)
 
@@ -165,15 +166,12 @@ class PPOTrainer:
         fresh = self.policy.init_hidden(n_envs, self.device)
 
         # Detect policy type by structure
-        pre_h_or_h, second = hidden_states
-        if isinstance(second, torch.Tensor):
-            # LSTM: (h, c) — both are tensors (n_layers, batch, hidden)
-            h, c = hidden_states
-            fh, fc = fresh
+        if all(isinstance(x, torch.Tensor) for x in hidden_states):
+            # LSTM-like: tuple of tensors, batch dim at index 1, e.g. (h, c)
             for i in done_indices:
-                h[:, i, :] = fh[:, i, :]
-                c[:, i, :] = fc[:, i, :]
-            return (h, c)
+                for x, fx in zip(hidden_states, fresh):
+                    x[:, i] = fx[:, i]
+            return hidden_states
         else:
             # CTM: (pre_h, post_list) — second element is a Python list
             pre_h, post_list = hidden_states
@@ -289,9 +287,8 @@ class PPOTrainer:
                     # Use the hidden state from collection to keep ratios ≈ 1.0
                     stored = batch.get("hidden_state_0")
                     if stored is not None:
-                        h_np, c_np = stored
-                        h0 = (torch.FloatTensor(h_np).to(self.device),
-                              torch.FloatTensor(c_np).to(self.device))
+                        h0 = tuple(torch.FloatTensor(x).to(self.device)
+                                   for x in stored)
                     else:
                         h0 = self.policy.init_hidden(n_envs_b, self.device)
                     log_probs, entropies, values = \
@@ -432,6 +429,13 @@ class PPOTrainer:
                 self.eval_returns.append(mean_ret)
                 self.eval_steps.append(self.total_steps)
                 last_eval = self.total_steps
+                self.eval_checkpoints.append({
+                    "step": self.total_steps,
+                    "ret": float(mean_ret),
+                    "policy_state": {
+                        k: v.cpu().clone() for k, v in self.policy.state_dict().items()
+                    },
+                })
                 if mean_ret > self._best_return:
                     self._best_return = mean_ret
                     self._best_policy_state = {
@@ -457,6 +461,7 @@ class PPOTrainer:
             "eval_returns": self.eval_returns,
             "total_steps": self.total_steps,
         }, path)
+        torch.save({"eval_checkpoints": self.eval_checkpoints}, path[:-3] + "_evals.pt")
         if hasattr(self, '_verbose') and self._verbose:
             print(f"  Saved to {path}")
 
