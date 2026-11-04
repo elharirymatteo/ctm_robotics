@@ -409,7 +409,7 @@ def test_arm_trains_two_rollouts(tmp_path, arm):
 
 ### Task 8: Timing pass and step budgets (execution, no new code)
 
-- [ ] **Step 1:** For each of the 7 arms run `run_comparison.py --agents ARM --envs ff_tv_po --steps 20000 --seed 1 --results-dir results/phase1/timing/ARM --eval-every 10000 --quiet` (sequentially or `-P 4`), record wall seconds from stdout (`Done in Ns`).
+- [ ] **Step 1:** For each of the 7 arms run `run_comparison.py --agents ARM --envs ff_tv_po --steps 20000 --seed 1 --results-dir results/phase1/timing2/ARM --eval-every 100000 --no-ctm-analysis --quiet --device cpu` (CTM arms add `--ctm-n-steps 100`; `-P 4`), record train-only wall seconds from stdout (`Done in Ns`); time one 20-episode evaluation of `ppo_ctm` and `ppo_lstm` separately. (`--device cpu` is the default; `--device cuda` opts in.)
 - [ ] **Step 2:** Compute steps/s per arm; choose `STEPS_TV` so the slowest arm finishes ≤ 10 h; cap at 1,000,000; floor 300,000. Same for `ff_gtp_po` with a 5-arm sample if time permits, else reuse.
 - [ ] **Step 3:** Write `results/phase1/budgets.json` `{"ff_tv_po": STEPS, "ff_gtp_po": STEPS, "steps_per_sec": {...}}` and commit it (results dir is gitignored → commit under `docs/superpowers/plans/phase1-budgets.json` instead).
 

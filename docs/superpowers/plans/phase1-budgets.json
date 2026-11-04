@@ -1,12 +1,16 @@
 {
   "date": "2026-11-04",
-  "timing_run": "20k steps, ff_tv_po, seed 1, eval_every 10k (2 evals x 20 eps x 1000 steps), CPU single-thread, 4 parallel",
-  "wall_seconds_20k": {"ppo_mlp": 9, "ppo_lstm": 14, "ppo_lstm_lin16": 17, "ppo_lstm_sync": 19,
-                       "ppo_ctm": 152, "ppo_ctm_nosync": 217, "ppo_ctm_gated": 162},
-  "steps_per_sec_incl_eval": {"ppo_mlp": 6700, "ppo_lstm": 4300, "ppo_lstm_sync": 3200,
-                              "ppo_ctm": 395, "ppo_ctm_nosync": 276, "ppo_ctm_gated": 370},
+  "timing_run": "timing2 (post fix wave: SAME_STEP autoreset, disturbance_std 0.3): 20k steps, ff_tv_po, seed 1, --device cpu --eval-every 100000 (no eval during training) --no-ctm-analysis, CTM arms --ctm-n-steps 100, single-thread torch, 4 runs in parallel; seconds from 'Done in Ns'",
+  "wall_seconds_20k_train_only": {"ppo_mlp": 3, "ppo_lstm": 4, "ppo_lstm_lin16": 5, "ppo_lstm_sync": 6,
+                                  "ppo_ctm": 104, "ppo_ctm_nosync": 132, "ppo_ctm_gated": 112},
+  "eval_seconds_20eps": {"ppo_lstm": 4.8, "ppo_ctm": 33.8,
+                         "note": "one PPOTrainer.evaluate(20 eps x 1000 steps) on the timing2 checkpoints, single process; other arms not measured (assume LSTM-like for MLP/LSTM arms, ppo_ctm for CTM arms)"},
   "eval_every": 25000,
   "budgets": {"ff_tv_po": 1000000, "ff_gtp_po": 1000000, "cartpole_po_new_arms": 300000},
-  "expected_wall_per_run_h": {"ctm_arms": 1.5, "lstm_arms": 0.3, "mlp": 0.2},
+  "expected_wall_per_run_h": {
+    "derivation": "1e6/2e4 x train_20k + (1e6/25000 = 40) x eval_20eps",
+    "ppo_mlp": 0.10, "ppo_lstm": 0.11, "ppo_lstm_lin16": 0.12, "ppo_lstm_sync": 0.14,
+    "ppo_ctm": 1.82, "ppo_ctm_nosync": 2.21, "ppo_ctm_gated": 1.93
+  },
   "lstm_best": null
 }
