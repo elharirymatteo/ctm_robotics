@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-04",
+  "timing_run": "20k steps, ff_tv_po, seed 1, eval_every 10k (2 evals x 20 eps x 1000 steps), CPU single-thread, 4 parallel",
+  "wall_seconds_20k": {"ppo_mlp": 9, "ppo_lstm": 14, "ppo_lstm_lin16": 17, "ppo_lstm_sync": 19,
+                       "ppo_ctm": 152, "ppo_ctm_nosync": 217, "ppo_ctm_gated": 162},
+  "steps_per_sec_incl_eval": {"ppo_mlp": 6700, "ppo_lstm": 4300, "ppo_lstm_sync": 3200,
+                              "ppo_ctm": 395, "ppo_ctm_nosync": 276, "ppo_ctm_gated": 370},
+  "eval_every": 25000,
+  "budgets": {"ff_tv_po": 1000000, "ff_gtp_po": 1000000, "cartpole_po_new_arms": 300000},
+  "expected_wall_per_run_h": {"ctm_arms": 1.5, "lstm_arms": 0.3, "mlp": 0.2},
+  "lstm_best": null
+}
