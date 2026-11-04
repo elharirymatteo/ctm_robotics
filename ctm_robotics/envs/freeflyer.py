@@ -14,6 +14,10 @@ Tasks:
 PO variants zero the (vx_b, vy_b, omega) observation dims; `last_full_obs`
 and info["full_obs"] keep the true values.
 
+trackvel_drop — trackvel full obs plus a final `vel_visible` flag (index 17);
+             the velocity dims are zeroed whenever the flag is 0. Visibility is a
+             two-state Markov chain (stay with prob drop_p_stay, start visible).
+
 Observation entries dist (goto) and x_rel, y_rel (trackvel) are in metres
 (× POS_SCALE).
 
@@ -52,7 +56,9 @@ _GOTO_NAMES = ["dist", "cos_hdg_to_target", "sin_hdg_to_target",
                "cos_hdg_err", "sin_hdg_err", "vx_b", "vy_b", "omega"] + _ONEHOT_NAMES
 _TRACKVEL_NAMES = ["vx_star", "vy_star", "omega_star", "x_rel", "y_rel",
                    "cos_theta_rel", "sin_theta_rel"] + _ONEHOT_NAMES + ["vx_b", "vy_b", "omega"]
-_HIDDEN_IDX = {"goto": [5, 6, 7], "trackvel": [14, 15, 16]}
+_DROP_NAMES = _TRACKVEL_NAMES + ["vel_visible"]
+_HIDDEN_IDX = {"goto": [5, 6, 7], "trackvel": [14, 15, 16], "trackvel_drop": [14, 15, 16]}
+_NAMES = {"goto": _GOTO_NAMES, "trackvel": _TRACKVEL_NAMES, "trackvel_drop": _DROP_NAMES}
 
 
 def _wrap(a):
@@ -69,13 +75,15 @@ class FreeFlyerEnv(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, task: str = "goto", partial_obs: bool = False,
-                 disturbance_std: float = 0.3, seed: int | None = None):
-        assert task in ("goto", "trackvel"), task
+                 disturbance_std: float = 0.3, seed: int | None = None,
+                 drop_p_stay: float = 0.9):
+        assert task in ("goto", "trackvel", "trackvel_drop"), task
         self.task = task
         self.partial_obs = partial_obs
         self.disturbance_std = disturbance_std
+        self.drop_p_stay = drop_p_stay
         self.hidden_idx = _HIDDEN_IDX[task]
-        obs_dim = len(_GOTO_NAMES) if task == "goto" else len(_TRACKVEL_NAMES)
+        obs_dim = len(_NAMES[task])
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(obs_dim,), dtype=np.float32)
         self.action_space = spaces.Discrete(N_ACTIONS)
         if seed is not None:
@@ -111,13 +119,15 @@ class FreeFlyerEnv(gym.Env):
             theta_rel = theta - theta0
             obs = np.concatenate([self._target, [POS_SCALE * x_rel, POS_SCALE * y_rel, np.cos(theta_rel),
                                                  np.sin(theta_rel)], onehot, hidden])
+            if self.task == "trackvel_drop":
+                obs = np.append(obs, float(self._vel_visible))
         return obs.astype(np.float32), hidden
 
     def _observe(self):
         full, hidden = self._full_obs()
         self.last_full_obs = full
         obs = full.copy()
-        if self.partial_obs:
+        if self.partial_obs or (self.task == "trackvel_drop" and not self._vel_visible):
             obs[self.hidden_idx] = 0.0
         return obs, {"full_obs": full.copy(), "hidden": hidden}
 
@@ -133,6 +143,7 @@ class FreeFlyerEnv(gym.Env):
             self.state = np.array([0.0, 0.0, heading, 0.0, 0.0, 0.0])
             self._sample_target()
         self._last_action = 0
+        self._vel_visible = True
         return self._observe()
 
     def step(self, action):
@@ -169,6 +180,8 @@ class FreeFlyerEnv(gym.Env):
             self._seg_step += 1
             if self._seg_step >= SEGMENT_STEPS:
                 self._sample_target()
+            if self.task == "trackvel_drop" and self.np_random.random() >= self.drop_p_stay:
+                self._vel_visible = not self._vel_visible
 
         obs, info = self._observe()
         return obs, float(reward), terminated, False, info
@@ -179,19 +192,22 @@ _ENVS = {
     "FreeFlyer-GoToPose-PO-v0": ("goto", True, 500),
     "FreeFlyer-TrackVel-v0": ("trackvel", False, 1000),
     "FreeFlyer-TrackVel-PO-v0": ("trackvel", True, 1000),
+    "FreeFlyer-TrackVel-Drop-v0": ("trackvel_drop", False, 1000),
 }
 
 # hidden_idx / visible_idx are the same for full and PO variants: they name the
 # velocity dims of full_obs (hidden in PO) and the remaining always-visible dims.
 META = {}
 for _env_id, (_task, _po, _max_steps) in _ENVS.items():
-    _names = _GOTO_NAMES if _task == "goto" else _TRACKVEL_NAMES
+    _names = _NAMES[_task]
+    _flag = _names.index("vel_visible") if "vel_visible" in _names else None
     META[_env_id] = {
         "obs_names": list(_names),
-        "visible_idx": [i for i in range(len(_names)) if i not in _HIDDEN_IDX[_task]],
+        "visible_idx": [i for i in range(len(_names)) if i not in _HIDDEN_IDX[_task] and i != _flag],
         "hidden_idx": list(_HIDDEN_IDX[_task]),
         "hidden_names": ["vx_b", "vy_b", "omega"],
         "brake_actions": {"vx_b": (1, 2), "vy_b": (3, 4), "omega": (5, 6)},
+        "mask_flag_idx": _flag,
     }
     gym.register(
         id=_env_id,
