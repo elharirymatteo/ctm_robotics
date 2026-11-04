@@ -7,6 +7,7 @@
 # CTM arms use the established CTM config (n_steps 100).
 # ppo_lstm_sync also runs with sync window W=1 and W=4 (dirs ppo_lstm_sync_w1/_w4; default W=8).
 # Usage: LSTM_H=.. LSTM_SEQ=.. LSTM_EPOCHS=.. bash scripts/phase1_matrix.sh TASK STEPS
+# Optional: LSTM_EXTRA — extra flags for all ppo_lstm* arms (e.g. --lstm-skip-to-heads).
 set -euo pipefail
 TASK=${1:?usage: phase1_matrix.sh TASK STEPS}
 STEPS=${2:?usage: phase1_matrix.sh TASK STEPS}
@@ -15,7 +16,7 @@ cd "$(dirname "$0")/.."
 PY=${PY:-.venv/bin/python}
 export PY TASK STEPS EVAL_EVERY
 LSTMF="--lstm-hidden $LSTM_H --lstm-seq-len $LSTM_SEQ --lstm-n-epochs $LSTM_EPOCHS"
-LSTMF="$LSTMF --lstm-head-hidden 64 --n-envs 16 --lstm-lr 1e-3 --lstm-ent-coef 0.03"
+LSTMF="$LSTMF --lstm-head-hidden 64 --n-envs 16 --lstm-lr 1e-3 --lstm-ent-coef 0.03 ${LSTM_EXTRA:-}"
 ARMS="ppo_mlp ppo_lstm ppo_lstm_lin16 ppo_lstm_sync ppo_ctm ppo_ctm_nosync ppo_ctm_gated"
 # each line: AGENT SEED OUT_NAME [extra flags]
 { for A in $ARMS; do
