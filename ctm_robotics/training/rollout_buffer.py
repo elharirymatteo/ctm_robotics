@@ -65,21 +65,22 @@ class RolloutBuffer:
 
         # LSTM hidden-state snapshots at chunk-start positions.
         # Key: step index (0, seq_len, 2*seq_len, …)
-        # Value: (h_np, c_np) numpy arrays (n_layers, n_envs, hidden_size)
+        # Value: tuple of numpy arrays, e.g. (h_np, c_np) (n_layers, n_envs, hidden_size)
         self.hidden_snapshots: dict = {}
 
     def store_hidden_snapshot(self, step: int, hidden) -> None:
-        """Save LSTM or CTM hidden state at a chunk-start step."""
-        if not isinstance(hidden, tuple) or len(hidden) != 2:
+        """Save LSTM-like (tuple of tensors) or CTM hidden state at a chunk-start step."""
+        if not isinstance(hidden, tuple):
+            return
+        if all(isinstance(x, torch.Tensor) for x in hidden):
+            # LSTM-like: (h, c) or (h, c, hist) — all tensors, batch dim at index 1
+            self.hidden_snapshots[step] = tuple(
+                x.detach().cpu().numpy().copy() for x in hidden)
+            return
+        if len(hidden) != 2:
             return
         first, second = hidden
-        if isinstance(second, torch.Tensor):
-            # LSTM: (h, c)
-            self.hidden_snapshots[step] = (
-                first.detach().cpu().numpy().copy(),
-                second.detach().cpu().numpy().copy(),
-            )
-        elif isinstance(second, list) and all(isinstance(p, torch.Tensor) for p in second):
+        if isinstance(second, list) and all(isinstance(p, torch.Tensor) for p in second):
             # CTM: (pre_h, post_list)
             self.hidden_snapshots[step] = (
                 first.detach().cpu().numpy().copy(),
