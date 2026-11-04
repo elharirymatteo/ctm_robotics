@@ -34,6 +34,7 @@ FF_GTP_PO   = "FreeFlyer-GoToPose-PO-v0"
 FF_TV_FULL  = "FreeFlyer-TrackVel-v0"
 FF_TV_PO    = "FreeFlyer-TrackVel-PO-v0"
 FF_TV_DROP  = "FreeFlyer-TrackVel-Drop-v0"
+FF_TV_DROP97 = "FreeFlyer-TrackVel-Drop97-v0"   # drop_p_stay=0.97 (longer bursts)
 
 
 # ─────────────────────────────────────────────────────────────

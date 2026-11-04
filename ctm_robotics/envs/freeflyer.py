@@ -215,3 +215,12 @@ for _env_id, (_task, _po, _max_steps) in _ENVS.items():
         kwargs={"task": _task, "partial_obs": _po},
         max_episode_steps=_max_steps,
     )
+
+# Drop variant with longer masked bursts (mean burst ~33 steps); same META indices.
+META["FreeFlyer-TrackVel-Drop97-v0"] = dict(META["FreeFlyer-TrackVel-Drop-v0"])
+gym.register(
+    id="FreeFlyer-TrackVel-Drop97-v0",
+    entry_point="ctm_robotics.envs.freeflyer:FreeFlyerEnv",
+    kwargs={"task": "trackvel_drop", "partial_obs": False, "drop_p_stay": 0.97},
+    max_episode_steps=1000,
+)

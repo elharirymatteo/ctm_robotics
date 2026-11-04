@@ -83,3 +83,13 @@ def test_drop_meta():
     assert m["brake_actions"] == ff.META["FreeFlyer-TrackVel-v0"]["brake_actions"]
     for k in ("FreeFlyer-GoToPose-v0","FreeFlyer-GoToPose-PO-v0","FreeFlyer-TrackVel-v0","FreeFlyer-TrackVel-PO-v0"):
         assert ff.META[k]["mask_flag_idx"] is None
+
+def test_drop97_registration():
+    m = ff.META["FreeFlyer-TrackVel-Drop97-v0"]
+    assert m == ff.META["FreeFlyer-TrackVel-Drop-v0"]
+    env = gym.make("FreeFlyer-TrackVel-Drop97-v0")
+    assert env.unwrapped.drop_p_stay == 0.97 and env.spec.max_episode_steps == 1000
+    obs, _ = env.reset(seed=1)
+    assert obs.shape == (18,)
+    from run_comparison import ENV_MAP
+    assert ENV_MAP["ff_tv_drop97"] == "FreeFlyer-TrackVel-Drop97-v0"
