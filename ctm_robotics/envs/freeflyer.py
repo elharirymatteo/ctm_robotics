@@ -14,6 +14,9 @@ Tasks:
 PO variants zero the (vx_b, vy_b, omega) observation dims; `last_full_obs`
 and info["full_obs"] keep the true values.
 
+Observation entries dist (goto) and x_rel, y_rel (trackvel) are in metres
+(× POS_SCALE).
+
 Default disturbance: Gaussian body force std disturbance_std = 0.3 N per axis
 (torque std 0.3/5), ~30 % of per-step control authority, mirroring IsaacLab
 wrench randomisation; pass disturbance_std=0.0 for deterministic dynamics.
@@ -31,6 +34,7 @@ TORQUE = 0.2     # N m
 N_ACTIONS = 7
 BOUNDARY = 6.0   # m (goto only)
 SEGMENT_STEPS = 200  # trackvel target resample period
+POS_SCALE = 0.2  # metres -> observation units (keeps positions O(1))
 
 # action -> (body fx, body fy, torque) in units of THRUST / TORQUE
 _ACTION_TABLE = np.array([
@@ -99,13 +103,13 @@ class FreeFlyerEnv(gym.Env):
             dist = np.hypot(x, y)
             hdg_to_target = np.arctan2(-y, -x) - theta
             hdg_err = -theta
-            obs = np.concatenate([[dist, np.cos(hdg_to_target), np.sin(hdg_to_target),
+            obs = np.concatenate([[POS_SCALE * dist, np.cos(hdg_to_target), np.sin(hdg_to_target),
                                    np.cos(hdg_err), np.sin(hdg_err)], hidden, onehot])
         else:
             x0, y0, theta0 = self._seg_start_pose
             x_rel, y_rel = _rot(-theta0, np.array([x - x0, y - y0]))
             theta_rel = theta - theta0
-            obs = np.concatenate([self._target, [x_rel, y_rel, np.cos(theta_rel),
+            obs = np.concatenate([self._target, [POS_SCALE * x_rel, POS_SCALE * y_rel, np.cos(theta_rel),
                                                  np.sin(theta_rel)], onehot, hidden])
         return obs.astype(np.float32), hidden
 

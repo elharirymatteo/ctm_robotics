@@ -34,3 +34,12 @@ def test_trackvel_segment_resample_and_meta():
     m = ff.META["FreeFlyer-TrackVel-PO-v0"]
     assert m["hidden_idx"] == [14,15,16] and m["hidden_names"] == ["vx_b","vy_b","omega"]
     assert m["brake_actions"] == {"vx_b": (1,2), "vy_b": (3,4), "omega": (5,6)}
+
+def test_position_obs_scaled():
+    env = gym.make("FreeFlyer-TrackVel-v0", disturbance_std=0.0); env.reset(seed=0)
+    for _ in range(50): obs, *_ = env.step(1)
+    u = env.unwrapped
+    x0, y0, th0 = u._seg_start_pose
+    x_rel_true = ff._rot(-th0, np.array([u.state[0] - x0, u.state[1] - y0]))[0]
+    assert abs(x_rel_true) > 0.1
+    assert obs[3] == pytest.approx(ff.POS_SCALE * x_rel_true, abs=1e-5)
