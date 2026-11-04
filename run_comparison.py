@@ -21,8 +21,9 @@ import gymnasium as gym
 import ctm_robotics.envs  # noqa — triggers PO variant registration
 import ctm_robotics.config as C
 from ctm_robotics.envs.cartpole_po import make_vec_env, make_env
+from ctm_robotics.envs.freeflyer import META as FF_META
 from ctm_robotics.models import (
-    MLPActorCritic, LSTMActorCritic, CTMActorCritic,
+    MLPActorCritic, LSTMActorCritic, LSTMSyncActorCritic, CTMActorCritic,
     TD3MLPActor, TD3LSTMActor, TD3CTMActor, TD3Critic,
     ContinuousMLPActorCritic, ContinuousLSTMActorCritic, ContinuousCTMActorCritic,
 )
@@ -56,6 +57,11 @@ ENV_MAP = {
     # Legacy
     "lunar_full":    C.LUNAR_FULL,
     "lunar_po":      C.LUNAR_PO,
+    # FreeFlyer (Phase 1)
+    "ff_gtp_full":   C.FF_GTP_FULL,
+    "ff_gtp_po":     C.FF_GTP_PO,
+    "ff_tv_full":    C.FF_TV_FULL,
+    "ff_tv_po":      C.FF_TV_PO,
 }
 
 # PO wrapper classes (lazy import to avoid circular deps)
@@ -92,6 +98,12 @@ OBS_NAMES = {
                     "hip2_ang", "hip2_spd(hid)", "knee2_ang", "knee2_spd(hid)",
                     "leg1_gnd", "leg2_gnd"] + [f"lidar_{i}" for i in range(10)],
 }
+for _ff_id in (C.FF_GTP_FULL, C.FF_GTP_PO, C.FF_TV_FULL, C.FF_TV_PO):
+    _names = list(FF_META[_ff_id]["obs_names"])
+    if "-PO-" in _ff_id:
+        for _i in FF_META[_ff_id]["hidden_idx"]:
+            _names[_i] += "(hid)"
+    OBS_NAMES[_ff_id] = _names
 
 def _make_single_env(env_id, seed=0):
     po_wrappers = _get_po_wrappers()
@@ -112,7 +124,13 @@ def _is_continuous(env_id):
 
 _CTM_OVERRIDES = {}  # set by parse_args ablation flags
 _CTM_N_STEPS: int = 512      # overridable via --ctm-n-steps
-_LSTM_N_EPOCHS: int = 1      # overridable via --lstm-n-epochs
+_LSTM_N_EPOCHS: int = C.LSTM.n_epochs        # overridable via --lstm-n-epochs
+_LSTM_HIDDEN: int = C.LSTM.hidden_size       # overridable via --lstm-hidden
+_LSTM_SEQ_LEN: int = C.LSTM.seq_len          # overridable via --lstm-seq-len
+_LSTM_LR: float = C.LSTM.lr                  # overridable via --lstm-lr
+_SYNC_WINDOW: int = C.LSTM.sync_window       # overridable via --sync-window
+_CTM_POST_NORM: bool = True                  # --ctm-no-post-norm sets False
+_DEVICE: str = C.TRAIN.device                # overridable via --device
 
 def _ctm_kwargs():
     kw = dict(
@@ -177,7 +195,8 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
     t0 = time.time()
     tcfg = C.TrainConfig(total_steps=total_steps, seed=seed,
                           n_envs=C.TRAIN.n_envs, eval_episodes=eval_episodes,
-                          eval_every=eval_every, log_dir=results_dir)
+                          eval_every=eval_every, log_dir=results_dir,
+                          device=_DEVICE)
 
     # ── Build trainer ─────────────────────────────────────────────────────
     if agent_name == "ppo_mlp":
@@ -186,21 +205,30 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
         trainer = PPOTrainer(policy, train_env, C.PPO, tcfg,
                              is_recurrent=False, agent_name=agent_name)
 
-    elif agent_name == "ppo_lstm":
-        policy = LSTMActorCritic(obs_dim, action_dim,
-                                  hidden_size=C.LSTM.hidden_size, n_layers=C.LSTM.n_layers)
+    elif agent_name in ("ppo_lstm", "ppo_lstm_lin16", "ppo_lstm_sync"):
+        if agent_name == "ppo_lstm":
+            policy = LSTMActorCritic(obs_dim, action_dim,
+                                      hidden_size=_LSTM_HIDDEN, n_layers=C.LSTM.n_layers)
+        else:
+            policy = LSTMSyncActorCritic(
+                obs_dim, action_dim, hidden_size=_LSTM_HIDDEN, n_layers=C.LSTM.n_layers,
+                readout="lin16" if agent_name == "ppo_lstm_lin16" else "sync",
+                window=_SYNC_WINDOW)
         print(f"  Params: {count_params(policy):,}")
         lstm_ppo = C.PPOConfig(
-            lr=C.PPO.lr, gamma=C.PPO.gamma, gae_lambda=C.PPO.gae_lambda,
+            lr=_LSTM_LR, gamma=C.PPO.gamma, gae_lambda=C.PPO.gae_lambda,
             clip_eps=C.PPO.clip_eps, vf_coef=C.PPO.vf_coef, ent_coef=C.PPO.ent_coef,
             max_grad_norm=C.PPO.max_grad_norm, n_steps=C.PPO.n_steps,
             n_epochs=_LSTM_N_EPOCHS,
-            batch_size=C.PPO.batch_size, recurrent_seq_len=C.PPO.recurrent_seq_len)
+            batch_size=C.PPO.batch_size, recurrent_seq_len=_LSTM_SEQ_LEN)
         trainer = PPOTrainer(policy, train_env, lstm_ppo, tcfg,
                              is_recurrent=True, agent_name=agent_name)
 
-    elif agent_name == "ppo_ctm":
-        policy = CTMActorCritic(obs_dim, action_dim, **_ctm_kwargs())
+    elif agent_name in ("ppo_ctm", "ppo_ctm_nosync", "ppo_ctm_gated"):
+        policy = CTMActorCritic(obs_dim, action_dim, **_ctm_kwargs(),
+                                use_post_norm=_CTM_POST_NORM,
+                                readout="linear" if agent_name == "ppo_ctm_nosync" else "sync",
+                                gated=agent_name == "ppo_ctm_gated")
         print(f"  Params: {count_params(policy):,}")
         # n_steps=512 matches LSTM rollout length → same gradient estimate quality.
         # recurrent_seq_len=100 keeps BPTT tractable (rollout split into ~5 chunks).
@@ -449,6 +477,20 @@ def parse_args():
                    help="Override CTM PPO n_steps (e.g. 100 for CartPole, 512 for LunarLander)")
     p.add_argument("--lstm-n-epochs", type=int, default=None,
                    help="Override LSTM PPO n_epochs (e.g. 4 for CartPole, 1 for LunarLander)")
+    p.add_argument("--lstm-hidden", type=int, default=None,
+                   help="Override LSTM hidden size (ppo_lstm / ppo_lstm_lin16 / ppo_lstm_sync)")
+    p.add_argument("--lstm-seq-len", type=int, default=None,
+                   help="Override LSTM PPO recurrent_seq_len")
+    p.add_argument("--lstm-lr", type=float, default=None,
+                   help="Override LSTM PPO learning rate")
+    p.add_argument("--sync-window", type=int, default=None,
+                   help="Override LSTM+Sync readout window W (env steps)")
+    p.add_argument("--ctm-no-post-norm", action="store_true",
+                   help="CTM PPO arms: disable post-NLM LayerNorm")
+    p.add_argument("--eval-every", type=int, default=None,
+                   help="Override eval interval in env steps")
+    p.add_argument("--device", default=None,
+                   help="Torch device (default: cuda if available else cpu)")
     return p.parse_args()
 
 
@@ -481,6 +523,7 @@ def main():
 
     # Apply ablation overrides to CTM kwargs
     global _CTM_OVERRIDES, _CTM_N_STEPS, _LSTM_N_EPOCHS
+    global _LSTM_HIDDEN, _LSTM_SEQ_LEN, _LSTM_LR, _SYNC_WINDOW, _CTM_POST_NORM, _DEVICE
     if args.ctm_n_ticks is not None:
         _CTM_OVERRIDES["n_ticks"] = args.ctm_n_ticks
     if args.ctm_memory_length is not None:
@@ -489,9 +532,21 @@ def main():
         _CTM_N_STEPS = args.ctm_n_steps
     if args.lstm_n_epochs is not None:
         _LSTM_N_EPOCHS = args.lstm_n_epochs
+    if args.lstm_hidden is not None:
+        _LSTM_HIDDEN = args.lstm_hidden
+    if args.lstm_seq_len is not None:
+        _LSTM_SEQ_LEN = args.lstm_seq_len
+    if args.lstm_lr is not None:
+        _LSTM_LR = args.lstm_lr
+    if args.sync_window is not None:
+        _SYNC_WINDOW = args.sync_window
+    if args.ctm_no_post_norm:
+        _CTM_POST_NORM = False
+    if args.device is not None:
+        _DEVICE = args.device
 
     total_steps = args.steps or (5_000 if args.smoke_test else C.TRAIN.total_steps)
-    eval_every = 1_000 if args.smoke_test else C.TRAIN.eval_every
+    eval_every = args.eval_every or (1_000 if args.smoke_test else C.TRAIN.eval_every)
     eval_episodes = 5 if args.smoke_test else C.TRAIN.eval_episodes
     results_dir = args.results_dir
     os.makedirs(results_dir, exist_ok=True)

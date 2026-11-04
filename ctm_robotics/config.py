@@ -28,6 +28,12 @@ BIPED_PO   = "BipedalWalker-PO-v3"
 LUNAR_FULL = "LunarLander-v3"
 LUNAR_PO   = "LunarLander-PO-v3"
 
+# FreeFlyer (Phase 1 readable-belief-states)
+FF_GTP_FULL = "FreeFlyer-GoToPose-v0"
+FF_GTP_PO   = "FreeFlyer-GoToPose-PO-v0"
+FF_TV_FULL  = "FreeFlyer-TrackVel-v0"
+FF_TV_PO    = "FreeFlyer-TrackVel-PO-v0"
+
 
 # ─────────────────────────────────────────────────────────────
 # Training
@@ -116,6 +122,10 @@ class MLPConfig:
 class LSTMConfig:
     hidden_size: int = 64
     n_layers:    int = 1
+    lr:          float = 3e-4
+    seq_len:     int = 16
+    n_epochs:    int = 1
+    sync_window: int = 8
 
 @dataclass
 class CPPOConfig:
@@ -157,6 +167,10 @@ AGENTS = {
     "ppo_mlp":   {"algo": "ppo",  "policy": "mlp"},
     "ppo_lstm":  {"algo": "ppo",  "policy": "lstm"},
     "ppo_ctm":   {"algo": "ppo",  "policy": "ctm"},
+    "ppo_lstm_lin16": {"algo": "ppo", "policy": "lstm_lin16"},
+    "ppo_lstm_sync":  {"algo": "ppo", "policy": "lstm_sync"},
+    "ppo_ctm_nosync": {"algo": "ppo", "policy": "ctm_nosync"},
+    "ppo_ctm_gated":  {"algo": "ppo", "policy": "ctm_gated"},
     # Continuous (Pendulum, BipedalWalker) — TD3 (full obs) + PPO (PO)
     "td3_mlp":   {"algo": "td3",  "policy": "mlp"},
     "td3_lstm":  {"algo": "td3",  "policy": "lstm"},

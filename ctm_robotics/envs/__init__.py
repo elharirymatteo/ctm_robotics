@@ -4,6 +4,7 @@ from .lunarlander_po import PartialObsLunarLander
 from .pendulum_po import PartialObsPendulum
 from .bipedal_po import PartialObsBipedalWalker
 from .acrobot_po import PartialObsAcrobot
+from . import freeflyer  # noqa: F401 — registers FreeFlyer-* ids
 
 __all__ = [
     "PartialObsCartPole", "PartialObsLunarLander",
