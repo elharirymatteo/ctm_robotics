@@ -11,6 +11,9 @@ Writes the JSON to --out and a markdown table gate1.md next to it.
 Gate 1 uses partial R² = ΔR² / (1 − R²_vis) (spec §2); raw ΔR² and R²_vis are reported.
 Missing (arm, seed) runs are listed under "missing"; arms are analysed over the
 seeds they have. Per-tick ΔR² (tick progression) is computed for ppo_ctm only.
+For envs with META mask_flag_idx (ff_tv_drop) every decodability quantity is computed on
+the masked steps only (flag == 0, velocity not shown); `n_masked` and the all-steps
+partial R² (`partial_r2_all`) are reported alongside.
 """
 import argparse
 import json
@@ -23,6 +26,7 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from phase1_collect import load_policy, load_evals, collect  # noqa: E402
 from run_comparison import ENV_MAP  # noqa: E402
+from ctm_robotics.envs.freeflyer import META  # noqa: E402
 from ctm_robotics.analysis.decodability import (  # noqa: E402
     linear_decodability, project_pca, project_random, mlp_probe_r2_cv)
 from ctm_robotics.analysis.controls import select_matched, gate1  # noqa: E402
@@ -66,7 +70,16 @@ def _analyze_run(run_dir, arm, env_id, n_steps, ckpt, full):
     agent = AGENT_OF.get(arm, arm)
     policy = load_policy(run_dir, agent, env_id, ckpt)
     roll = collect(policy, agent, env_id, n_steps)
+    flag = META[env_id]["mask_flag_idx"]
+    extra = {}
+    if flag is not None:   # analyse masked steps only (velocity not in the input)
+        extra["partial_r2_all"] = _decod(roll["z"], roll)["partial_r2"]
+        keep = roll["full_obs"][:, flag] == 0
+        extra["n_masked"] = int(keep.sum())
+        roll = {k: (v[keep] if k in ("z", "full_obs", "logits", "hidden", "tick_z") else v)
+                for k, v in roll.items()}
     out = _decod(roll["z"], roll)
+    out.update(extra)
     if arm == "ppo_lstm":
         out.update(_decod(project_pca(roll["z"], 16), roll, "_pca16"))
         if full:
@@ -159,8 +172,10 @@ def main():
     rows = ["Means over {vx_b, vy_b, omega}. pR² = ΔR² / (1 − R²_vis). Gate 1 uses matched pR² vs "
             "the matched ppo_lstm PCA-16 control.", "",
             "| arm | n_seeds | return (mean ± std) | ΔR² ridge | R²_vis | pR² | ΔR² matched | pR² matched "
-            "| ctrl pR² matched | MLP-probe R² | sign-cons. δ=+1 | Gate 1 |",
-            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+            "| ctrl pR² matched | MLP-probe R² | sign-cons. δ=+1 | Gate 1 | n_masked | pR² all steps |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    if META[env_id]["mask_flag_idx"] is not None:
+        rows[0] += " All columns except 'pR² all steps' use masked steps only (velocity not shown)."
     vmean = lambda dct: _nanmean(list(dct.values()))  # noqa: E731
     for arm, d in res["arms"].items():
         ret = f"{np.mean(d['best_return']):.1f} ± {np.std(d['best_return']):.1f}"
@@ -177,8 +192,11 @@ def main():
         sc = mean_of(lambda r: r["best"]["sign_consistency_plus1"])
         g = d.get("gate1")
         gate = "—" if g is None else ("PASS" if g["pass"] else "fail")
+        nm = mean_of(lambda r: r["best"].get("n_masked"))
+        pa = mean_of(lambda r: vmean(r["best"]["partial_r2_all"]) if "partial_r2_all" in r["best"] else None)
         rows.append(f"| {arm} | {d['n_seeds']} | {ret} | {fmt(dr)} | {fmt(rv)} | {fmt(pr)} | {fmt(dm)} | "
-                    f"{fmt(pm)} | {fmt(cm)} | {fmt(mlp)} | {fmt(sc)} | {gate} |")
+                    f"{fmt(pm)} | {fmt(cm)} | {fmt(mlp)} | {fmt(sc)} | {gate} | "
+                    f"{'—' if nm is None else int(nm)} | {fmt(pa)} |")
     lp = res["arms"]["ppo_lstm"]["per_seed"]
     ctrl = lambda k: fmt(_nanmean([vmean(r["best"][k]) for r in lp]))  # noqa: E731
     rows.append("")

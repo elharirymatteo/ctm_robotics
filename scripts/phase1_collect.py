@@ -53,8 +53,9 @@ def _select_state(results_dir, agent, env_id, ckpt):
 
 def build_policy(agent, obs_dim, action_dim, sd):
     if agent == "ppo_lstm":
+        head_hidden = sd["actor_head.0.weight"].shape[0] if "actor_head.0.weight" in sd else 0
         return LSTMActorCritic(obs_dim, action_dim, hidden_size=sd["lstm.weight_hh_l0"].shape[1],
-                               n_layers=C.LSTM.n_layers)
+                               n_layers=C.LSTM.n_layers, head_hidden=head_hidden)
     if agent in LSTM_SYNC_ARMS:
         sync = agent == "ppo_lstm_sync"
         return LSTMSyncActorCritic(

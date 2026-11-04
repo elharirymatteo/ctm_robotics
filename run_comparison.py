@@ -62,6 +62,7 @@ ENV_MAP = {
     "ff_gtp_po":     C.FF_GTP_PO,
     "ff_tv_full":    C.FF_TV_FULL,
     "ff_tv_po":      C.FF_TV_PO,
+    "ff_tv_drop":    C.FF_TV_DROP,
 }
 
 # PO wrapper classes (lazy import to avoid circular deps)
@@ -98,9 +99,9 @@ OBS_NAMES = {
                     "hip2_ang", "hip2_spd(hid)", "knee2_ang", "knee2_spd(hid)",
                     "leg1_gnd", "leg2_gnd"] + [f"lidar_{i}" for i in range(10)],
 }
-for _ff_id in (C.FF_GTP_FULL, C.FF_GTP_PO, C.FF_TV_FULL, C.FF_TV_PO):
+for _ff_id in (C.FF_GTP_FULL, C.FF_GTP_PO, C.FF_TV_FULL, C.FF_TV_PO, C.FF_TV_DROP):
     _names = list(FF_META[_ff_id]["obs_names"])
-    if "-PO-" in _ff_id:
+    if "-PO-" in _ff_id or "-Drop-" in _ff_id:
         for _i in FF_META[_ff_id]["hidden_idx"]:
             _names[_i] += "(hid)"
     OBS_NAMES[_ff_id] = _names

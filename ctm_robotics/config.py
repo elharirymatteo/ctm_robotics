@@ -33,6 +33,7 @@ FF_GTP_FULL = "FreeFlyer-GoToPose-v0"
 FF_GTP_PO   = "FreeFlyer-GoToPose-PO-v0"
 FF_TV_FULL  = "FreeFlyer-TrackVel-v0"
 FF_TV_PO    = "FreeFlyer-TrackVel-PO-v0"
+FF_TV_DROP  = "FreeFlyer-TrackVel-Drop-v0"
 
 
 # ─────────────────────────────────────────────────────────────
