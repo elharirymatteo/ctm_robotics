@@ -7,6 +7,10 @@ representation alongside ground-truth observations for decodability analysis.
 
 Architecture sizes (LSTM hidden, sync window, CTM post_norm) are read back from
 the checkpoint's state dict, so no training flags need to be repeated.
+
+Rollouts use a fixed env/action-sampling seed (default 0, also what
+phase1_analyze.py uses) so every arm and checkpoint is evaluated on the same
+env seed for comparability; episodes after the first continue the env's RNG.
 """
 import argparse
 import json
@@ -132,7 +136,9 @@ def main():
     p.add_argument("--env", required=True, help="ENV_MAP key, e.g. ff_tv_po")
     p.add_argument("--n-steps", type=int, default=10_000)
     p.add_argument("--ckpt", default="best", help="best | matched:<return>")
-    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--seed", type=int, default=0,
+                   help="env reset + action-sampling seed; fixed at 0 by default so all "
+                        "arms/checkpoints are rolled out on the same env seed (comparability)")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     torch.set_num_threads(1)

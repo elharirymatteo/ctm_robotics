@@ -14,3 +14,19 @@ def test_action_shift_sign_consistency_on_known_head():
     z = np.random.default_rng(0).normal(size=(50, 4))
     out = action_shift(head, z, w, deltas=[1.0, -1.0], brake_pair=(1, 2))
     assert out["sign_consistency"] == [1.0, 1.0] and out["mean_shift"][0] > 0 > out["mean_shift"][1]
+
+def test_ridge_direction_controls_for_visible():
+    rng = np.random.default_rng(0); z = rng.normal(size=(1000, 4)); vis = rng.normal(size=(1000, 2))
+    z[:, 1] += vis[:, 0]   # z1 correlates with the visible confound
+    y = z[:, 0] + vis[:, 0]
+    w = ridge_direction(z, y, visible=vis)
+    assert w.shape == (4,) and np.isclose(np.linalg.norm(w), 1.0) and abs(w[0]) > 0.95
+
+def test_ridge_direction_zero_fit_returns_zeros_and_run_skips():
+    from ctm_robotics.analysis.intervention import run_intervention
+    z = np.zeros((100, 4)); y = np.random.default_rng(0).normal(size=100)
+    w = ridge_direction(z, y)
+    assert np.all(w == 0) and not np.any(np.isnan(w))
+    policy = torch.nn.Module(); policy.actor_head = torch.nn.Linear(4, 7)
+    out = run_intervention(policy, z, {"v": y}, {"v": (1, 2)})
+    assert out["v"] == {"skipped": "degenerate direction"}

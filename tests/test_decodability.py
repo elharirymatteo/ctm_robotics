@@ -76,3 +76,16 @@ def test_short_input_raises():
 
     with pytest.raises(ValueError, match="too few samples"):
         linear_decodability(z, {"vy": vy})
+
+
+def test_partial_r2_is_delta_over_unexplained_visible():
+    from ctm_robotics.analysis.decodability import linear_decodability
+
+    rng = np.random.default_rng(0)
+    T = 1000
+    z = rng.normal(size=(T, 4))
+    vis = rng.normal(size=(T, 2))
+    y = z[:, 0] + vis[:, 0] + 0.1 * rng.normal(size=T)
+    d = linear_decodability(z, {"y": y}, visible_vars=vis)["y"]
+    assert np.isclose(d["partial_r2"], d["delta_r2"] / (1 - d["r2_cv_visible"]))
+    assert linear_decodability(z, {"y": y})["y"]["partial_r2"] is None

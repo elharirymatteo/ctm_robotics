@@ -62,6 +62,9 @@ def linear_decodability(
                 "r2_cv_visible":      float,  -- R²_CV(visible -> v_k)  (or None)
                 "r2_cv_visible_std":  float,  -- (or None)
                 "delta_r2":           float,  -- r2_cv - r2_cv_visible (or None)
+                "partial_r2":         float,  -- delta_r2 / (1 - r2_cv_visible)
+                                                 (None without visible_vars or if
+                                                 1 - r2_cv_visible < 1e-6)
                 "best_alphas":        list,   -- best alpha per fold
                }}
     """
@@ -87,10 +90,12 @@ def linear_decodability(
         if visible_vars is not None:
             r2_visible, r2_visible_std, _ = _r2_cv(visible_vars, v_k, n_splits, alphas)
             delta = r2_cv - r2_visible
+            partial = delta / (1 - r2_visible) if 1 - r2_visible >= 1e-6 else None
         else:
             r2_visible = None
             r2_visible_std = None
             delta = None
+            partial = None
 
         out[name] = {
             "r2_cv":             r2_cv,
@@ -98,6 +103,7 @@ def linear_decodability(
             "r2_cv_visible":     r2_visible,
             "r2_cv_visible_std": r2_visible_std,
             "delta_r2":          delta,
+            "partial_r2":        partial,
             "best_alphas":       best_alphas,
         }
     return out
@@ -131,6 +137,8 @@ def mlp_probe_r2_cv(
     Returns {name: {"r2_cv": float, "r2_cv_std": float}}.
     """
     from sklearn.neural_network import MLPRegressor
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
     z = np.asarray(z)
     kf = KFold(n_splits=n_splits, shuffle=True, random_state=0)
     out = {}
@@ -138,7 +146,8 @@ def mlp_probe_r2_cv(
         v_k = np.asarray(v_k).reshape(-1)
         fold_r2 = []
         for train_idx, test_idx in kf.split(z):
-            model = MLPRegressor(hidden_layer_sizes=(hidden, hidden), max_iter=500, random_state=0)
+            model = make_pipeline(StandardScaler(), MLPRegressor(
+                hidden_layer_sizes=(hidden, hidden), max_iter=500, random_state=0))
             model.fit(z[train_idx], v_k[train_idx])
             fold_r2.append(r2_score(v_k[test_idx], model.predict(z[test_idx])))
         out[name] = {"r2_cv": float(np.mean(fold_r2)), "r2_cv_std": float(np.std(fold_r2))}

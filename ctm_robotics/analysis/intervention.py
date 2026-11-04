@@ -14,10 +14,18 @@ import torch.nn as nn
 from sklearn.linear_model import Ridge
 
 
-def ridge_direction(z: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Unit-norm (D,) ridge weight vector (alpha=1e-2) decoding y from z."""
-    w = Ridge(alpha=1e-2).fit(np.asarray(z), np.asarray(y).reshape(-1)).coef_
-    return w / np.linalg.norm(w)
+def ridge_direction(z: np.ndarray, y: np.ndarray, visible: np.ndarray | None = None) -> np.ndarray:
+    """Unit-norm (D,) ridge weight vector (alpha=1e-2) decoding y from z.
+
+    If `visible` (T, D_vis) is given, the ridge is fit on [z, visible] and the
+    z-block of the weights is returned, so the direction carries the information
+    in z beyond the visible observations. A zero-norm fit returns zeros.
+    """
+    z = np.asarray(z)
+    X = z if visible is None else np.concatenate([z, np.asarray(visible)], axis=1)
+    w = Ridge(alpha=1e-2).fit(X, np.asarray(y).reshape(-1)).coef_[:z.shape[1]]
+    n = np.linalg.norm(w)
+    return w / n if n > 0 and np.isfinite(n) else np.zeros_like(w)
 
 
 def action_shift(
@@ -56,6 +64,7 @@ def run_intervention(
     hidden_vars: dict,
     brake_actions: dict,
     deltas=(-2, -1, -0.5, 0.5, 1, 2),
+    visible: np.ndarray | None = None,
 ) -> dict:
     """Run action_shift for each hidden variable on policy.actor_head.
 
@@ -65,15 +74,21 @@ def run_intervention(
         hidden_vars:   {name: (T,) ground-truth hidden variable}
         brake_actions: {name: (inc, dec)} action-index pair per hidden variable
         deltas:        perturbation sizes in units of std(z @ w)
+        visible:       optional (T, D_vis) visible obs to control for in ridge_direction
 
     Returns:
-        {name: action_shift output}
+        {name: action_shift output}, or {name: {"skipped": "degenerate direction"}}
+        when w is zero/NaN or std(z @ w) < 1e-8
     """
     z = np.asarray(z)
     out = {}
     for name, y in hidden_vars.items():
-        w = ridge_direction(z, y)
-        scale = float(np.std(z @ w))
+        w = ridge_direction(z, y, visible)
+        n = np.linalg.norm(w)
+        scale = float(np.std(z @ w)) if n > 0 and np.isfinite(n) else 0.0
+        if scale < 1e-8:
+            out[name] = {"skipped": "degenerate direction"}
+            continue
         res = action_shift(
             policy.actor_head, z, w, [d * scale for d in deltas], brake_actions[name]
         )
