@@ -67,6 +67,7 @@ class PPOConfig:
     n_epochs:       int   = 4
     batch_size:     int   = 64
     recurrent_seq_len: int = 16  # LSTM chunk size: 32 chunks × 4 epochs = 128 updates (matches MLP)
+    recurrent_shuffle: bool = False  # LSTM: shuffle chunk order each epoch
     target_kl:         Optional[float] = None   # Early-stop update loop if approx KL exceeds this
     ent_coef_final:    Optional[float] = None   # Anneal ent_coef → this value over training (None = no annealing)
     ent_anneal_fraction: float = 1.0            # Complete annealing by this fraction of total_steps (e.g. 0.5 = first half)

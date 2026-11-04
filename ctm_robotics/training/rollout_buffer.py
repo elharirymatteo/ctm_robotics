@@ -179,7 +179,7 @@ class RolloutBuffer:
                 "returns":    torch.FloatTensor(returns_flat[idx]).to(self.device),
             }
 
-    def get_recurrent_batches(self, seq_len: int):
+    def get_recurrent_batches(self, seq_len: int, shuffle: bool = False):
         """
         For recurrent (LSTM, CTM) policies: yield all-env batches.
 
@@ -202,7 +202,10 @@ class RolloutBuffer:
             act_all = self.actions.T                           # (n_envs, T)
 
         T = self.n_steps
-        for start in range(0, T, seq_len):
+        starts = list(range(0, T, seq_len))
+        if shuffle:  # random chunk order (each chunk keeps its stored h0)
+            starts = [starts[i] for i in np.random.permutation(len(starts))]
+        for start in starts:
             end = min(start + seq_len, T)
             act_t = torch.FloatTensor(act_all[:, start:end]) if self.continuous \
                     else torch.LongTensor(act_all[:, start:end])

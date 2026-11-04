@@ -211,7 +211,9 @@ class PPOTrainer:
             elif self.is_recurrent:
                 # LSTM: short chunks with stored h0 → correct ratios + many grad steps
                 seq_len = getattr(self.cfg, 'recurrent_seq_len', self.cfg.n_steps)
-                batches = self.buffer.get_recurrent_batches(seq_len=seq_len)
+                batches = self.buffer.get_recurrent_batches(
+                    seq_len=seq_len,
+                    shuffle=getattr(self.cfg, 'recurrent_shuffle', False))
             else:
                 batches = self.buffer.get_stateless_batches(
                     batch_size=self.cfg.batch_size)

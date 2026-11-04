@@ -129,6 +129,14 @@ _LSTM_HIDDEN: int = C.LSTM.hidden_size       # overridable via --lstm-hidden
 _LSTM_SEQ_LEN: int = C.LSTM.seq_len          # overridable via --lstm-seq-len
 _LSTM_LR: float = C.LSTM.lr                  # overridable via --lstm-lr
 _SYNC_WINDOW: int = C.LSTM.sync_window       # overridable via --sync-window
+_LSTM_HEAD_HIDDEN: int = 0                   # --lstm-head-hidden (0 = linear heads)
+_LSTM_ENCODER: str = "tanh"                  # --lstm-encoder
+_LSTM_SEPARATE_CRITIC: bool = False          # --lstm-separate-critic
+_LSTM_N_STEPS: int = C.PPO.n_steps           # --lstm-n-steps
+_LSTM_ENT_COEF: float = C.PPO.ent_coef       # --lstm-ent-coef
+_LSTM_MAX_GRAD_NORM: float = C.PPO.max_grad_norm  # --lstm-max-grad-norm
+_LSTM_SHUFFLE: bool = False                  # --lstm-shuffle-chunks
+_N_ENVS: int = C.TRAIN.n_envs                # --n-envs (PPO/CPPO train envs)
 _CTM_POST_NORM: bool = True                  # --ctm-no-post-norm sets False
 _DEVICE: str = "cpu"                         # overridable via --device (e.g. cuda)
 
@@ -166,12 +174,12 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
 
     # ── Create environments ───────────────────────────────────────────────
     if algo == "ppo":
-        train_env = make_vec_env(env_id, n_envs=C.TRAIN.n_envs, seed=seed)
+        train_env = make_vec_env(env_id, n_envs=_N_ENVS, seed=seed)
         eval_env = _make_single_env(env_id, seed=9999)
         obs_dim = eval_env.observation_space.shape[0]
         action_dim = eval_env.action_space.n
     elif algo == "cppo":
-        train_env = make_vec_env(env_id, n_envs=C.TRAIN.n_envs, seed=seed)
+        train_env = make_vec_env(env_id, n_envs=_N_ENVS, seed=seed)
         eval_env = _make_single_env(env_id, seed=9999)
         obs_dim = eval_env.observation_space.shape[0]
         action_dim = eval_env.action_space.shape[0]
@@ -194,7 +202,7 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
 
     t0 = time.time()
     tcfg = C.TrainConfig(total_steps=total_steps, seed=seed,
-                          n_envs=C.TRAIN.n_envs, eval_episodes=eval_episodes,
+                          n_envs=_N_ENVS, eval_episodes=eval_episodes,
                           eval_every=eval_every, log_dir=results_dir,
                           device=_DEVICE)
 
@@ -208,7 +216,9 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
     elif agent_name in ("ppo_lstm", "ppo_lstm_lin16", "ppo_lstm_sync"):
         if agent_name == "ppo_lstm":
             policy = LSTMActorCritic(obs_dim, action_dim,
-                                      hidden_size=_LSTM_HIDDEN, n_layers=C.LSTM.n_layers)
+                                      hidden_size=_LSTM_HIDDEN, n_layers=C.LSTM.n_layers,
+                                      head_hidden=_LSTM_HEAD_HIDDEN, encoder_act=_LSTM_ENCODER,
+                                      separate_critic=_LSTM_SEPARATE_CRITIC)
         else:
             policy = LSTMSyncActorCritic(
                 obs_dim, action_dim, hidden_size=_LSTM_HIDDEN, n_layers=C.LSTM.n_layers,
@@ -217,10 +227,11 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
         print(f"  Params: {count_params(policy):,}")
         lstm_ppo = C.PPOConfig(
             lr=_LSTM_LR, gamma=C.PPO.gamma, gae_lambda=C.PPO.gae_lambda,
-            clip_eps=C.PPO.clip_eps, vf_coef=C.PPO.vf_coef, ent_coef=C.PPO.ent_coef,
-            max_grad_norm=C.PPO.max_grad_norm, n_steps=C.PPO.n_steps,
+            clip_eps=C.PPO.clip_eps, vf_coef=C.PPO.vf_coef, ent_coef=_LSTM_ENT_COEF,
+            max_grad_norm=_LSTM_MAX_GRAD_NORM, n_steps=_LSTM_N_STEPS,
             n_epochs=_LSTM_N_EPOCHS,
-            batch_size=C.PPO.batch_size, recurrent_seq_len=_LSTM_SEQ_LEN)
+            batch_size=C.PPO.batch_size, recurrent_seq_len=_LSTM_SEQ_LEN,
+            recurrent_shuffle=_LSTM_SHUFFLE)
         trainer = PPOTrainer(policy, train_env, lstm_ppo, tcfg,
                              is_recurrent=True, agent_name=agent_name)
 
@@ -485,6 +496,22 @@ def parse_args():
                    help="Override LSTM PPO learning rate")
     p.add_argument("--sync-window", type=int, default=None,
                    help="Override LSTM+Sync readout window W (env steps)")
+    p.add_argument("--lstm-head-hidden", type=int, default=None,
+                   help="ppo_lstm: 2-layer ReLU MLP heads of this width (0 = linear heads)")
+    p.add_argument("--lstm-encoder", choices=["tanh", "relu", "none"], default=None,
+                   help="ppo_lstm: encoder activation (default tanh)")
+    p.add_argument("--lstm-separate-critic", action="store_true",
+                   help="ppo_lstm: critic gets its own encoder + LSTM")
+    p.add_argument("--lstm-n-steps", type=int, default=None,
+                   help="LSTM PPO rollout length per env")
+    p.add_argument("--lstm-ent-coef", type=float, default=None,
+                   help="LSTM PPO entropy coefficient")
+    p.add_argument("--lstm-max-grad-norm", type=float, default=None,
+                   help="LSTM PPO gradient clip norm")
+    p.add_argument("--lstm-shuffle-chunks", action="store_true",
+                   help="LSTM PPO: shuffle the order of seq_len chunks each epoch")
+    p.add_argument("--n-envs", type=int, default=None,
+                   help="Number of parallel PPO/CPPO training envs (default TrainConfig.n_envs)")
     p.add_argument("--ctm-no-post-norm", action="store_true",
                    help="CTM PPO arms: disable post-NLM LayerNorm")
     p.add_argument("--eval-every", type=int, default=None,
@@ -524,6 +551,8 @@ def main():
     # Apply ablation overrides to CTM kwargs
     global _CTM_OVERRIDES, _CTM_N_STEPS, _LSTM_N_EPOCHS
     global _LSTM_HIDDEN, _LSTM_SEQ_LEN, _LSTM_LR, _SYNC_WINDOW, _CTM_POST_NORM, _DEVICE
+    global _LSTM_HEAD_HIDDEN, _LSTM_ENCODER, _LSTM_SEPARATE_CRITIC, _LSTM_N_STEPS
+    global _LSTM_ENT_COEF, _LSTM_MAX_GRAD_NORM, _N_ENVS, _LSTM_SHUFFLE
     if args.ctm_n_ticks is not None:
         _CTM_OVERRIDES["n_ticks"] = args.ctm_n_ticks
     if args.ctm_memory_length is not None:
@@ -542,6 +571,22 @@ def main():
         _SYNC_WINDOW = args.sync_window
     if args.ctm_no_post_norm:
         _CTM_POST_NORM = False
+    if args.lstm_head_hidden is not None:
+        _LSTM_HEAD_HIDDEN = args.lstm_head_hidden
+    if args.lstm_encoder is not None:
+        _LSTM_ENCODER = args.lstm_encoder
+    if args.lstm_separate_critic:
+        _LSTM_SEPARATE_CRITIC = True
+    if args.lstm_n_steps is not None:
+        _LSTM_N_STEPS = args.lstm_n_steps
+    if args.lstm_ent_coef is not None:
+        _LSTM_ENT_COEF = args.lstm_ent_coef
+    if args.lstm_max_grad_norm is not None:
+        _LSTM_MAX_GRAD_NORM = args.lstm_max_grad_norm
+    if args.lstm_shuffle_chunks:
+        _LSTM_SHUFFLE = True
+    if args.n_envs is not None:
+        _N_ENVS = args.n_envs
     _DEVICE = args.device
 
     total_steps = args.steps or (5_000 if args.smoke_test else C.TRAIN.total_steps)
