@@ -118,8 +118,12 @@ class RolloutBuffer:
         """
         Compute GAE (Generalized Advantage Estimation) returns and advantages.
 
+        Convention: dones[t] is the done flag returned by env step t, i.e.
+        whether (s_t, a_t) -> s_{t+1} ended the episode, so V(s_{t+1}) is
+        masked by dones[t].
+
         last_values: (n_envs,) — V(s_{T+1}) from the bootstrap
-        last_dones:  (n_envs,) — whether s_{T+1} is terminal
+        last_dones:  (n_envs,) — whether s_{T+1} is terminal (= dones[T-1])
         """
         last_gae_lam = np.zeros(self.n_envs, dtype=np.float32)
 
@@ -128,7 +132,7 @@ class RolloutBuffer:
                 next_non_terminal = 1.0 - last_dones.astype(np.float32)
                 next_values = last_values
             else:
-                next_non_terminal = 1.0 - self.dones[t + 1]
+                next_non_terminal = 1.0 - self.dones[t]
                 next_values = self.values[t + 1]
 
             delta = (self.rewards[t]
