@@ -13,6 +13,10 @@ Tasks:
 
 PO variants zero the (vx_b, vy_b, omega) observation dims; `last_full_obs`
 and info["full_obs"] keep the true values.
+
+Default disturbance: Gaussian body force std disturbance_std = 0.3 N per axis
+(torque std 0.3/5), ~30 % of per-step control authority, mirroring IsaacLab
+wrench randomisation; pass disturbance_std=0.0 for deterministic dynamics.
 """
 
 import numpy as np
@@ -61,7 +65,7 @@ class FreeFlyerEnv(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, task: str = "goto", partial_obs: bool = False,
-                 disturbance_std: float = 0.1, seed: int | None = None):
+                 disturbance_std: float = 0.3, seed: int | None = None):
         assert task in ("goto", "trackvel"), task
         self.task = task
         self.partial_obs = partial_obs

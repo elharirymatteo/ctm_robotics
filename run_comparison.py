@@ -130,7 +130,7 @@ _LSTM_SEQ_LEN: int = C.LSTM.seq_len          # overridable via --lstm-seq-len
 _LSTM_LR: float = C.LSTM.lr                  # overridable via --lstm-lr
 _SYNC_WINDOW: int = C.LSTM.sync_window       # overridable via --sync-window
 _CTM_POST_NORM: bool = True                  # --ctm-no-post-norm sets False
-_DEVICE: str = C.TRAIN.device                # overridable via --device
+_DEVICE: str = "cpu"                         # overridable via --device (e.g. cuda)
 
 def _ctm_kwargs():
     kw = dict(
@@ -352,7 +352,7 @@ def run_ctm_analysis(env_id: str, results_dir: str, n_steps_collect: int = 100):
     obs_names = full_obs_names
     obs_dim = env.observation_space.shape[0]
     continuous = _is_continuous(env_id)
-    device = torch.device(C.TRAIN.device)
+    device = torch.device(_DEVICE)
 
     # Build the right CTM variant
     if continuous:
@@ -489,8 +489,8 @@ def parse_args():
                    help="CTM PPO arms: disable post-NLM LayerNorm")
     p.add_argument("--eval-every", type=int, default=None,
                    help="Override eval interval in env steps")
-    p.add_argument("--device", default=None,
-                   help="Torch device (default: cuda if available else cpu)")
+    p.add_argument("--device", default="cpu",
+                   help="Torch device (default: cpu; pass cuda to opt in)")
     return p.parse_args()
 
 
@@ -542,8 +542,7 @@ def main():
         _SYNC_WINDOW = args.sync_window
     if args.ctm_no_post_norm:
         _CTM_POST_NORM = False
-    if args.device is not None:
-        _DEVICE = args.device
+    _DEVICE = args.device
 
     total_steps = args.steps or (5_000 if args.smoke_test else C.TRAIN.total_steps)
     eval_every = args.eval_every or (1_000 if args.smoke_test else C.TRAIN.eval_every)

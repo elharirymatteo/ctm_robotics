@@ -96,10 +96,12 @@ def make_env(env_id: str, seed: int = 0, rank: int = 0):
 def make_vec_env(env_id: str, n_envs: int, seed: int = 0):
     """
     Creates a vectorized (synchronous) environment.
-    Uses gymnasium's SyncVectorEnv for simplicity.
+    Uses gymnasium's SyncVectorEnv for simplicity, with SAME_STEP autoreset:
+    the obs returned on a done step is already the next episode's reset obs,
+    so the trainer never feeds a stale terminal obs or has an action ignored.
     """
     fns = [make_env(env_id, seed=seed, rank=i) for i in range(n_envs)]
-    return gym.vector.SyncVectorEnv(fns)
+    return gym.vector.SyncVectorEnv(fns, autoreset_mode=gym.vector.AutoresetMode.SAME_STEP)
 
 
 # Register the PO variant so gym.make("CartPole-PO-v1") works
