@@ -63,6 +63,7 @@ ENV_MAP = {
     "ff_tv_full":    C.FF_TV_FULL,
     "ff_tv_po":      C.FF_TV_PO,
     "ff_tv_drop":    C.FF_TV_DROP,
+    "ff_tv_drop97":  C.FF_TV_DROP97,
 }
 
 # PO wrapper classes (lazy import to avoid circular deps)
@@ -99,7 +100,7 @@ OBS_NAMES = {
                     "hip2_ang", "hip2_spd(hid)", "knee2_ang", "knee2_spd(hid)",
                     "leg1_gnd", "leg2_gnd"] + [f"lidar_{i}" for i in range(10)],
 }
-for _ff_id in (C.FF_GTP_FULL, C.FF_GTP_PO, C.FF_TV_FULL, C.FF_TV_PO, C.FF_TV_DROP):
+for _ff_id in (C.FF_GTP_FULL, C.FF_GTP_PO, C.FF_TV_FULL, C.FF_TV_PO, C.FF_TV_DROP, C.FF_TV_DROP97):
     _names = list(FF_META[_ff_id]["obs_names"])
     if "-PO-" in _ff_id or "-Drop-" in _ff_id:
         for _i in FF_META[_ff_id]["hidden_idx"]:
@@ -137,6 +138,7 @@ _LSTM_N_STEPS: int = C.PPO.n_steps           # --lstm-n-steps
 _LSTM_ENT_COEF: float = C.PPO.ent_coef       # --lstm-ent-coef
 _LSTM_MAX_GRAD_NORM: float = C.PPO.max_grad_norm  # --lstm-max-grad-norm
 _LSTM_SHUFFLE: bool = False                  # --lstm-shuffle-chunks
+_LSTM_SKIP_TO_HEADS: bool = False            # --lstm-skip-to-heads
 _N_ENVS: int = C.TRAIN.n_envs                # --n-envs (PPO/CPPO train envs)
 _CTM_POST_NORM: bool = True                  # --ctm-no-post-norm sets False
 _DEVICE: str = "cpu"                         # overridable via --device (e.g. cuda)
@@ -219,12 +221,13 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
             policy = LSTMActorCritic(obs_dim, action_dim,
                                       hidden_size=_LSTM_HIDDEN, n_layers=C.LSTM.n_layers,
                                       head_hidden=_LSTM_HEAD_HIDDEN, encoder_act=_LSTM_ENCODER,
-                                      separate_critic=_LSTM_SEPARATE_CRITIC)
+                                      separate_critic=_LSTM_SEPARATE_CRITIC,
+                                      skip_to_heads=_LSTM_SKIP_TO_HEADS)
         else:
             policy = LSTMSyncActorCritic(
                 obs_dim, action_dim, hidden_size=_LSTM_HIDDEN, n_layers=C.LSTM.n_layers,
                 readout="lin16" if agent_name == "ppo_lstm_lin16" else "sync",
-                window=_SYNC_WINDOW)
+                window=_SYNC_WINDOW, skip_to_heads=_LSTM_SKIP_TO_HEADS)
         print(f"  Params: {count_params(policy):,}")
         lstm_ppo = C.PPOConfig(
             lr=_LSTM_LR, gamma=C.PPO.gamma, gae_lambda=C.PPO.gae_lambda,
@@ -511,6 +514,8 @@ def parse_args():
                    help="LSTM PPO gradient clip norm")
     p.add_argument("--lstm-shuffle-chunks", action="store_true",
                    help="LSTM PPO: shuffle the order of seq_len chunks each epoch")
+    p.add_argument("--lstm-skip-to-heads", action="store_true",
+                   help="ppo_lstm / ppo_lstm_sync / ppo_lstm_lin16: heads also read encoder(o_t)")
     p.add_argument("--n-envs", type=int, default=None,
                    help="Number of parallel PPO/CPPO training envs (default TrainConfig.n_envs)")
     p.add_argument("--ctm-no-post-norm", action="store_true",
@@ -553,7 +558,7 @@ def main():
     global _CTM_OVERRIDES, _CTM_N_STEPS, _LSTM_N_EPOCHS
     global _LSTM_HIDDEN, _LSTM_SEQ_LEN, _LSTM_LR, _SYNC_WINDOW, _CTM_POST_NORM, _DEVICE
     global _LSTM_HEAD_HIDDEN, _LSTM_ENCODER, _LSTM_SEPARATE_CRITIC, _LSTM_N_STEPS
-    global _LSTM_ENT_COEF, _LSTM_MAX_GRAD_NORM, _N_ENVS, _LSTM_SHUFFLE
+    global _LSTM_ENT_COEF, _LSTM_MAX_GRAD_NORM, _N_ENVS, _LSTM_SHUFFLE, _LSTM_SKIP_TO_HEADS
     if args.ctm_n_ticks is not None:
         _CTM_OVERRIDES["n_ticks"] = args.ctm_n_ticks
     if args.ctm_memory_length is not None:
@@ -586,6 +591,8 @@ def main():
         _LSTM_MAX_GRAD_NORM = args.lstm_max_grad_norm
     if args.lstm_shuffle_chunks:
         _LSTM_SHUFFLE = True
+    if args.lstm_skip_to_heads:
+        _LSTM_SKIP_TO_HEADS = True
     if args.n_envs is not None:
         _N_ENVS = args.n_envs
     _DEVICE = args.device

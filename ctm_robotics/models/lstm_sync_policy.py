@@ -25,7 +25,9 @@ class LSTMSyncActorCritic(nn.Module):
 
     def __init__(self, obs_dim: int, action_dim: int, hidden_size: int = 64,
                  n_layers: int = 1, readout: str = "sync", window: int = 8,
-                 n_pairs: int = 16, decay: float = 0.9):
+                 n_pairs: int = 16, decay: float = 0.9, skip_to_heads: bool = False):
+        """skip_to_heads: heads read cat([readout, encoder(o_t)]) ("soft" variant);
+        get_representation() still returns only the 16-d readout."""
         super().__init__()
         if readout not in ("sync", "lin16"):
             raise ValueError(f"readout must be 'sync' or 'lin16', got {readout!r}")
@@ -37,6 +39,7 @@ class LSTMSyncActorCritic(nn.Module):
         self.n_layers    = n_layers
         self.readout_type = readout
         self.window      = window
+        self.skip_to_heads = skip_to_heads
 
         self.encoder = nn.Sequential(
             nn.Linear(obs_dim, hidden_size),
@@ -55,9 +58,11 @@ class LSTMSyncActorCritic(nn.Module):
             self.readout = nn.Linear(hidden_size, 16)
             repr_dim = 16
 
+        head_in = repr_dim + hidden_size if skip_to_heads else repr_dim
+
         def _make_head(out_dim):
             return nn.Sequential(
-                nn.Linear(repr_dim, 64), nn.ReLU(),
+                nn.Linear(head_in, 64), nn.ReLU(),
                 nn.Linear(64, 64), nn.ReLU(),
                 nn.Linear(64, out_dim),
             )
@@ -81,14 +86,16 @@ class LSTMSyncActorCritic(nn.Module):
 
     def _step(self, obs, h, c, hist):
         """One env step: returns (logits, values, h, c, hist)."""
-        x = self.encoder(obs).unsqueeze(1)                 # (batch, 1, hidden)
-        _, (h, c) = self.lstm(x, (h, c))
+        e = self.encoder(obs)
+        _, (h, c) = self.lstm(e.unsqueeze(1), (h, c))
         hist = torch.cat([hist[1:], h[-1:]], dim=0)        # (window, batch, hidden)
         if self.readout_type == "sync":
             rep = self.readout(hist.permute(1, 2, 0))      # (batch, hidden, window)
         else:
             rep = self.readout(h[-1])
         self._last_repr = rep.detach()
+        if self.skip_to_heads:
+            rep = torch.cat([rep, e], dim=-1)
         logits = self.actor_head(rep)
         values = self.critic_head(rep).squeeze(-1)
         return logits, values, h, c, hist

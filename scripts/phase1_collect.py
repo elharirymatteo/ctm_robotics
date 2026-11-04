@@ -54,14 +54,19 @@ def _select_state(results_dir, agent, env_id, ckpt):
 def build_policy(agent, obs_dim, action_dim, sd):
     if agent == "ppo_lstm":
         head_hidden = sd["actor_head.0.weight"].shape[0] if "actor_head.0.weight" in sd else 0
-        return LSTMActorCritic(obs_dim, action_dim, hidden_size=sd["lstm.weight_hh_l0"].shape[1],
-                               n_layers=C.LSTM.n_layers, head_hidden=head_hidden)
+        hidden = sd["lstm.weight_hh_l0"].shape[1]
+        head_in = sd["actor_head.0.weight" if head_hidden else "actor_head.weight"].shape[1]
+        return LSTMActorCritic(obs_dim, action_dim, hidden_size=hidden,
+                               n_layers=C.LSTM.n_layers, head_hidden=head_hidden,
+                               skip_to_heads=head_in == 2 * hidden)
     if agent in LSTM_SYNC_ARMS:
         sync = agent == "ppo_lstm_sync"
+        hidden = sd["lstm.weight_hh_l0"].shape[1]
         return LSTMSyncActorCritic(
-            obs_dim, action_dim, hidden_size=sd["lstm.weight_hh_l0"].shape[1],
+            obs_dim, action_dim, hidden_size=hidden,
             n_layers=C.LSTM.n_layers, readout="sync" if sync else "lin16",
-            window=sd["readout.decays"].shape[0] if sync else 1)
+            window=sd["readout.decays"].shape[0] if sync else 1,
+            skip_to_heads=sd["actor_head.0.weight"].shape[1] == 16 + hidden)
     if agent in CTM_ARMS:
         return CTMActorCritic(obs_dim, action_dim, **_ctm_kwargs(),
                               use_post_norm="post_norm.weight" in sd,

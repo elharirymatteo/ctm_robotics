@@ -296,7 +296,8 @@ class PPOTrainer:
                     log_probs, entropies, values = \
                         self.policy.evaluate_actions(
                             obs_seq, act_seq, h0,
-                            dones_seq=batch.get("ep_starts"))
+                            dones_seq=batch.get("ep_starts"),
+                            tbptt_k=seq_len)   # BPTT over the whole chunk
 
                     old_lp_flat = old_lp.reshape(-1)
                     adv_flat    = adv.reshape(-1)

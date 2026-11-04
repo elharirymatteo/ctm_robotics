@@ -36,7 +36,7 @@ class LSTMActorCritic(nn.Module):
     def __init__(self, obs_dim: int, action_dim: int,
                  hidden_size: int = 64, n_layers: int = 1,
                  head_hidden: int = 0, encoder_act: str = "tanh",
-                 separate_critic: bool = False):
+                 separate_critic: bool = False, skip_to_heads: bool = False):
         """
         head_hidden:     0 → linear actor/critic heads on h_t (original);
                          >0 → 2-layer ReLU MLP heads of that width.
@@ -44,6 +44,7 @@ class LSTMActorCritic(nn.Module):
         separate_critic: if True the critic has its own encoder + LSTM, so the
                          value loss does not shape the actor's memory; hidden
                          state becomes (h, c, h_v, c_v).
+        skip_to_heads:   if True the heads read cat([h_t, encoder(o_t)]) (2*hidden_size).
         """
         super().__init__()
         self.obs_dim     = obs_dim
@@ -51,6 +52,8 @@ class LSTMActorCritic(nn.Module):
         self.hidden_size = hidden_size
         self.n_layers    = n_layers
         self.separate_critic = separate_critic
+        self.skip_to_heads = skip_to_heads
+        head_in = 2 * hidden_size if skip_to_heads else hidden_size
 
         def _encoder():
             act = {"tanh": [nn.Tanh()], "relu": [nn.ReLU()], "none": []}[encoder_act]
@@ -62,9 +65,9 @@ class LSTMActorCritic(nn.Module):
 
         def _head(out_dim):
             if head_hidden <= 0:
-                return nn.Linear(hidden_size, out_dim)
+                return nn.Linear(head_in, out_dim)
             return nn.Sequential(
-                nn.Linear(hidden_size, head_hidden), nn.ReLU(),
+                nn.Linear(head_in, head_hidden), nn.ReLU(),
                 nn.Linear(head_hidden, head_hidden), nn.ReLU(),
                 nn.Linear(head_hidden, out_dim))
 
@@ -99,14 +102,20 @@ class LSTMActorCritic(nn.Module):
 
     def _step(self, obs, hidden_state):
         """One recurrent step → (actor features, critic features, new hidden)."""
-        x = self.encoder(obs).unsqueeze(1)                   # (batch, 1, hidden_size)
+        e = self.encoder(obs)
+        x = e.unsqueeze(1)                                   # (batch, 1, hidden_size)
         out, (h, c) = self.lstm(x, tuple(hidden_state[:2]))
         out = out.squeeze(1)                                 # (batch, hidden_size)
+        if self.skip_to_heads:
+            out = torch.cat([out, e], dim=-1)                # (batch, 2*hidden_size)
         if not self.separate_critic:
             return out, out, (h, c)
-        xv = self.critic_encoder(obs).unsqueeze(1)
-        out_v, (hv, cv) = self.critic_lstm(xv, tuple(hidden_state[2:]))
-        return out, out_v.squeeze(1), (h, c, hv, cv)
+        ev = self.critic_encoder(obs)
+        out_v, (hv, cv) = self.critic_lstm(ev.unsqueeze(1), tuple(hidden_state[2:]))
+        out_v = out_v.squeeze(1)
+        if self.skip_to_heads:
+            out_v = torch.cat([out_v, ev], dim=-1)
+        return out, out_v, (h, c, hv, cv)
 
     def forward(self, obs, hidden_state):
         """
