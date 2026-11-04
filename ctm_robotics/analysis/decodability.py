@@ -101,3 +101,45 @@ def linear_decodability(
             "best_alphas":       best_alphas,
         }
     return out
+
+
+def project_pca(z: np.ndarray, k: int = 16) -> np.ndarray:
+    """Dimension-matched control: fit PCA on z and return the (T, k) projection."""
+    from sklearn.decomposition import PCA
+    z = np.asarray(z)
+    if z.shape[0] < k or z.shape[1] < k:
+        raise ValueError(f"PCA needs T>={k} and D>={k}; got z.shape={z.shape}")
+    return PCA(n_components=k, random_state=0).fit_transform(z)
+
+
+def project_random(z: np.ndarray, k: int = 16, seed: int = 0) -> np.ndarray:
+    """Dimension-matched control: Gaussian random projection (D, k) / sqrt(D)."""
+    z = np.asarray(z)
+    D = z.shape[1]
+    P = np.random.default_rng(seed).normal(size=(D, k)) / np.sqrt(D)
+    return z @ P
+
+
+def mlp_probe_r2_cv(
+    z: np.ndarray,
+    hidden_vars: dict,
+    hidden: int = 64,
+    n_splits: int = 5,
+) -> dict:
+    """Nonlinear probe: CV R² of a 2-layer MLP, same KFold as _r2_cv.
+
+    Returns {name: {"r2_cv": float, "r2_cv_std": float}}.
+    """
+    from sklearn.neural_network import MLPRegressor
+    z = np.asarray(z)
+    kf = KFold(n_splits=n_splits, shuffle=True, random_state=0)
+    out = {}
+    for name, v_k in hidden_vars.items():
+        v_k = np.asarray(v_k).reshape(-1)
+        fold_r2 = []
+        for train_idx, test_idx in kf.split(z):
+            model = MLPRegressor(hidden_layer_sizes=(hidden, hidden), max_iter=500, random_state=0)
+            model.fit(z[train_idx], v_k[train_idx])
+            fold_r2.append(r2_score(v_k[test_idx], model.predict(z[test_idx])))
+        out[name] = {"r2_cv": float(np.mean(fold_r2)), "r2_cv_std": float(np.std(fold_r2))}
+    return out
