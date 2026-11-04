@@ -44,6 +44,8 @@ class CTMCore(nn.Module):
         n_ticks: int = 20,
         input_hidden: int = 128,
         use_post_norm: bool = True,
+        readout: str = "sync",
+        gated: bool = False,
     ):
         """Args:
             use_post_norm: when True (default, matches L1) applies LayerNorm to
@@ -51,6 +53,16 @@ class CTMCore(nn.Module):
                 across the d_model dimension, which empirically collapses the
                 sync representation under PPO RL with constant-input ticks
                 (sync std observed at 1e-4 when tanh-NLM outputs uniform).
+            readout: "sync" (default) returns the synchrony representation.
+                "linear" returns a linear projection (d_model -> n_synch_out)
+                of the last tick's post-activation; sync_head is still built
+                (state-dict keys unchanged) but unused in forward.
+            gated: when True, a GRU-style gate blends the previous env step's
+                carried post-activation with the new last-tick one:
+                z = sigmoid(gate([prev, new])), carry = z*new + (1-z)*prev.
+                The carry replaces the last element of the post-act window,
+                so it alters the window used by the sync head (and the
+                post-act fed into the next env step).
         """
         super().__init__()
         self.obs_dim = obs_dim
@@ -72,6 +84,16 @@ class CTMCore(nn.Module):
 
         self.init_post_act = nn.Parameter(torch.randn(1, d_model) * 0.1)
         self.post_norm = nn.LayerNorm(d_model) if use_post_norm else nn.Identity()
+
+        if readout not in ("sync", "linear"):
+            raise ValueError(f"readout must be 'sync' or 'linear', got {readout!r}")
+        self.readout = readout
+        if readout == "linear":
+            self.lin_readout = nn.Linear(d_model, n_synch_out)
+        self.gated = gated
+        if gated:
+            self.gate = nn.Linear(2 * d_model, d_model)
+            nn.init.constant_(self.gate.bias, 1.0)  # gate starts ~open
 
         self.last_sync_repr = None
         self.last_post_act_seq = None
@@ -120,7 +142,15 @@ class CTMCore(nn.Module):
         if len(new_post_list) > self.synch_window:
             new_post_list = new_post_list[-self.synch_window:]
 
-        sync_repr = self.sync_head(new_post_list)
+        if self.gated:
+            prev, new = post_list[-1], tick_post_acts[-1]
+            z = torch.sigmoid(self.gate(torch.cat([prev, new], dim=-1)))
+            new_post_list[-1] = z * new + (1 - z) * prev
+
+        if self.readout == "linear":
+            sync_repr = self.lin_readout(tick_post_acts[-1])
+        else:
+            sync_repr = self.sync_head(new_post_list)
 
         self.last_sync_repr = sync_repr.detach()
         self.last_post_act_seq = tick_post_acts

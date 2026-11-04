@@ -274,7 +274,10 @@ class CTMActorCritic(nn.Module):
                  n_synch_out: int = 32,
                  synch_window: int = 8, synch_decay: float = 0.9,
                  n_ticks: int = 5,
-                 input_hidden: int = 64):
+                 input_hidden: int = 64,
+                 use_post_norm: bool = True,
+                 readout: str = "sync",
+                 gated: bool = False):
         super().__init__()
         from .ctm_core import CTMCore
 
@@ -291,6 +294,7 @@ class CTMActorCritic(nn.Module):
             memory_length=memory_length, nlm_hidden=nlm_hidden, nlm_depth=nlm_depth,
             n_synch_out=n_synch_out, synch_window=synch_window, synch_decay=synch_decay,
             n_ticks=n_ticks, input_hidden=input_hidden,
+            use_post_norm=use_post_norm, readout=readout, gated=gated,
         )
 
         def _make_head(out_dim):
@@ -348,7 +352,7 @@ class CTMActorCritic(nn.Module):
 
     _CORE_SUBMODULE_PREFIXES = (
         "backbone.", "synapse.", "nlms.", "sync_head.",
-        "post_norm.", "init_post_act",
+        "post_norm.", "init_post_act", "gate.", "lin_readout.",
     )
 
     def state_dict(self, *args, destination=None, prefix="", keep_vars=False):
