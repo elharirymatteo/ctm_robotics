@@ -94,7 +94,7 @@ def collect(policy, agent, env_id, n_steps=10_000, seed=0):
     env = gym.make(env_id)   # default disturbance_std, as in training
     obs, _ = env.reset(seed=seed)
     hidden = policy.init_hidden(1, torch.device("cpu"))
-    zs, full_obs, logits_hist, ticks = [], [], [], []
+    zs, full_obs, logits_hist, ticks, extras = [], [], [], [], []
     for _ in range(n_steps):
         obs_t = torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0)
         full_obs.append(env.unwrapped.last_full_obs.copy())
@@ -113,6 +113,9 @@ def collect(policy, agent, env_id, n_steps=10_000, seed=0):
                 z = hidden[0][-1]
             action = torch.distributions.Categorical(logits=logits).sample().item()
         zs.append(z[0].numpy())
+        if getattr(policy, "skip_to_heads", False):   # fixed context the heads read after z
+            with torch.no_grad():
+                extras.append(policy.encoder(obs_t)[0].numpy())
         logits_hist.append(logits[0].numpy())
         obs, _, term, trunc, _ = env.step(action)
         if term or trunc:
@@ -130,6 +133,8 @@ def collect(policy, agent, env_id, n_steps=10_000, seed=0):
         "hidden_names": np.array(meta["hidden_names"]),
         "brake_actions": json.dumps(meta["brake_actions"]),
     }
+    if extras:
+        out["head_extra"] = np.array(extras)
     if ticks:
         out["tick_z"] = np.array(ticks)
     return out

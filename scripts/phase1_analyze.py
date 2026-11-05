@@ -76,7 +76,7 @@ def _analyze_run(run_dir, arm, env_id, n_steps, ckpt, full):
         extra["partial_r2_all"] = _decod(roll["z"], roll)["partial_r2"]
         keep = roll["full_obs"][:, flag] == 0
         extra["n_masked"] = int(keep.sum())
-        roll = {k: (v[keep] if k in ("z", "full_obs", "logits", "hidden", "tick_z") else v)
+        roll = {k: (v[keep] if k in ("z", "full_obs", "logits", "hidden", "tick_z", "head_extra") else v)
                 for k, v in roll.items()}
     out = _decod(roll["z"], roll)
     out.update(extra)
@@ -89,7 +89,8 @@ def _analyze_run(run_dir, arm, env_id, n_steps, ckpt, full):
         out["mlp_r2"] = {k: v["r2_cv"] for k, v in mlp_probe_r2_cv(roll["z"], hv).items()}
         brake = {k: tuple(v) for k, v in json.loads(str(roll["brake_actions"])).items()}
         iv = run_intervention(policy, roll["z"], hv, brake,
-                              visible=roll["full_obs"][:, roll["visible_idx"]])
+                              visible=roll["full_obs"][:, roll["visible_idx"]],
+                              head_extra=roll.get("head_extra"))
         out["intervention"] = iv
         out["sign_consistency_plus1"] = _nanmean(
             [r["sign_consistency"][r["deltas"].index(DELTA_PLUS1)] for r in iv.values() if "skipped" not in r])

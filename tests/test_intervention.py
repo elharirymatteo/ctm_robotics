@@ -30,3 +30,17 @@ def test_ridge_direction_zero_fit_returns_zeros_and_run_skips():
     policy = torch.nn.Module(); policy.actor_head = torch.nn.Linear(4, 7)
     out = run_intervention(policy, z, {"v": y}, {"v": (1, 2)})
     assert out["v"] == {"skipped": "degenerate direction"}
+
+
+def test_action_shift_with_head_extra():
+    torch.manual_seed(0)
+    head = torch.nn.Linear(4 + 3, 7)
+    rng = np.random.default_rng(0)
+    z, ex = rng.normal(size=(20, 4)), rng.normal(size=(20, 3))
+    w = np.array([1.0, 0, 0, 0])
+    out = action_shift(head, z, w, deltas=[0.5], brake_pair=(1, 2), head_extra=ex)
+    W = head.weight.detach().numpy()
+    expected = 0.5 * (W[2, 0] - W[1, 0])
+    assert np.isclose(out["mean_shift"][0], expected, atol=1e-5)
+    head2 = torch.nn.Linear(4, 7)
+    assert "mean_shift" in action_shift(head2, z, w, deltas=[0.5], brake_pair=(1, 2))

@@ -34,22 +34,28 @@ def action_shift(
     w: np.ndarray,
     deltas: list,
     brake_pair: tuple,
+    head_extra: np.ndarray | None = None,
 ) -> dict:
     """Logit shift from z -> z + delta*w (raw delta, in units of z).
 
     shift = Δlogit[dec] - Δlogit[inc] with (inc, dec) = brake_pair.
     sign_consistency = mean(shift > 0) for delta > 0, mean(shift < 0) otherwise.
 
+    If `head_extra` (T, E) is given (skip-to-heads policies), the head input is
+    cat([z, head_extra]); only z is perturbed.
+
     Returns {"deltas": [...], "mean_shift": [...], "sign_consistency": [...]}.
     """
     inc, dec = brake_pair
     zt = torch.as_tensor(np.asarray(z), dtype=torch.float32)
     wt = torch.as_tensor(np.asarray(w), dtype=torch.float32)
+    et = None if head_extra is None else torch.as_tensor(np.asarray(head_extra), dtype=torch.float32)
+    head = actor_head if et is None else (lambda x: actor_head(torch.cat([x, et], dim=-1)))
     out = {"deltas": [], "mean_shift": [], "sign_consistency": []}
     with torch.no_grad():
-        base = actor_head(zt)
+        base = head(zt)
         for delta in deltas:
-            d_logit = actor_head(zt + delta * wt) - base
+            d_logit = head(zt + delta * wt) - base
             shift = (d_logit[:, dec] - d_logit[:, inc]).numpy()
             consistent = shift > 0 if delta > 0 else shift < 0
             out["deltas"].append(float(delta))
@@ -65,6 +71,7 @@ def run_intervention(
     brake_actions: dict,
     deltas=(-2, -1, -0.5, 0.5, 1, 2),
     visible: np.ndarray | None = None,
+    head_extra: np.ndarray | None = None,
 ) -> dict:
     """Run action_shift for each hidden variable on policy.actor_head.
 
@@ -75,6 +82,7 @@ def run_intervention(
         brake_actions: {name: (inc, dec)} action-index pair per hidden variable
         deltas:        perturbation sizes in units of std(z @ w)
         visible:       optional (T, D_vis) visible obs to control for in ridge_direction
+        head_extra:    optional (T, E) fixed context concatenated after z at the head
 
     Returns:
         {name: action_shift output}, or {name: {"skipped": "degenerate direction"}}
@@ -90,7 +98,8 @@ def run_intervention(
             out[name] = {"skipped": "degenerate direction"}
             continue
         res = action_shift(
-            policy.actor_head, z, w, [d * scale for d in deltas], brake_actions[name]
+            policy.actor_head, z, w, [d * scale for d in deltas], brake_actions[name],
+            head_extra=head_extra,
         )
         res["deltas"] = [float(d) for d in deltas]   # report in std units
         out[name] = res
