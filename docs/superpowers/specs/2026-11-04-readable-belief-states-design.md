@@ -131,7 +131,28 @@ Step budgets are set by the builder after a timing pass; "~3 weeks" is a soft ta
 
 **Open decision — PO formulation for TrackVel.** Options: (i) *intermittent velocity sensing*: velocity dims visible with probability p per step (else zeroed + flag); memory carries/integrates the belief across dropouts; realistic (sensor dropout), smooth difficulty knob, directly comparable to Neural Co-state Policies' 50 % masking, trivial to port to IsaacLab/hardware; ΔR² evaluated on masked steps. (ii) coarser control step (dt 0.5 s, 50-step segments) so per-step position change is ~2 % of range, as in CartPole-PO. (iii) keep position-only and accept a weak LSTM baseline (not recommended: Gate 1 return criterion becomes vacuous). Controller recommendation: (i), keeping (ii) as the "hard" supplementary condition.
 
-### Phase 2 — IsaacLab Pingu (GPU; ~3 weeks after GPU is free)
+**Gate 1 result (2026-11-05, FreeFlyer-TrackVel-Drop, 3M steps, 3 seeds, masked steps). Verdict: NO-GO — no synchrony arm passes.** Full table: `paper/phase1_gate1_ff_tv_drop.md` / `.json`.
+
+| arm | return | pR² (ridge) | ctrl pR² (PCA-16 h_t) | MLP-probe R² | sign-cons. |
+|---|---|---|---|---|---|
+| MLP | 729 ± 18 | — | — | — | — |
+| LSTM-tuned (h_t, 64-d) | 673 ± 9 | **0.295** | 0.146 | 0.889 | 0.70 |
+| LSTM+Lin16 | 651 ± 27 | 0.141 | 0.137 | 0.858 | 0.54 |
+| LSTM+Sync W8 (soft) | 633 ± 12 | 0.092 | 0.136 | 0.781 | 0.48 |
+| LSTM+Sync W1 (soft) | 669 ± 13 | 0.061 | 0.102 | 0.774 | 0.50 |
+| LSTM+Sync W4 (soft) | 635 ± 9 | 0.080 | 0.120 | 0.768 | 0.53 |
+| LSTM+Sync W8 (hard) | 200 ± 24 | 0.136 | 0.261 | 0.647 | 0.73 |
+| CTM | 154 ± 18 | 0.024 | 0.305 | 0.181 | 0.44 |
+| CTM-noSync | 178 ± 17 | 0.059 | 0.305 | 0.344 | 0.62 |
+| CTM-gated | 182 ± 10 | 0.084 | 0.305 | 0.354 | 0.31 |
+
+Reference returns: no-op 227, random 126, greedy oracle 1056.
+
+Reading: (1) the synchrony readout makes the belief *less* linearly readable than a 16-d PCA of h_t at matched performance (0.06–0.09 vs 0.10–0.14), although nonlinear probes recover it (0.77–0.78 vs 0.89) — the sync readout encodes velocity, but quadratically, not linearly. (2) As the sole bottleneck (hard variant) the readout does not train in this PPO stack (200 ≈ no-op). (3) CTM-family arms do not learn the task at 3M steps (≈ no-op), replicating the Pingu-PO failure on a gym proxy; gating does not fix it. (4) The raw 64-d LSTM hidden state is the most linearly readable belief here (pR² 0.30). The spec's "nothing passes" branch applies: write Phase 1 up as a diagnostic (workshop-length) result; Phases 2–3 as designed are not justified by this evidence.
+
+Caveats: single task; LSTM baseline at 0.92× MLP (MLP exploits the ≈50 % visible steps); all PPO arms share one trainer whose recurrent path needed tuning (see §0.3 and the ledger); CTM used the previously established config without a sweep on this task.
+
+### Phase 2 — IsaacLab Pingu (GPU; ~3 weeks after GPU is free) — NOT TRIGGERED (Gate 1 NO-GO)
 
 Port the passing arm(s) into `Isaaclab_RANSv2` rsl_rl policies (`ActorCriticCTM` exists; add `ActorCriticLSTMSync`). Run GoToPose-PO (Option A and B) and TrackVel-PO (Option B) per the RAL spec §6: MLP / LSTM-tuned / passing arms × 5 seeds, plus full-obs references; n_ticks / window ablation; decodability + causal protocol; wall-clock table.
 
