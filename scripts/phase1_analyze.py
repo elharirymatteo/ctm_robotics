@@ -32,11 +32,12 @@ from ctm_robotics.analysis.decodability import (  # noqa: E402
 from ctm_robotics.analysis.controls import select_matched, gate1  # noqa: E402
 from ctm_robotics.analysis.intervention import run_intervention  # noqa: E402
 
-REPR_ARMS = ["ppo_lstm", "ppo_lstm_lin16", "ppo_lstm_sync", "ppo_lstm_sync_w1", "ppo_lstm_sync_w4",
+REPR_ARMS = ["ppo_lstm", "ppo_lstm_lin16", "ppo_lstm_sync", "ppo_lstm_sync_w1", "ppo_lstm_sync_w4", "ppo_lstm_sync_hard",
              "ppo_ctm", "ppo_ctm_nosync", "ppo_ctm_gated"]
-SYNC_ARMS = ["ppo_lstm_sync", "ppo_lstm_sync_w1", "ppo_lstm_sync_w4",
+SYNC_ARMS = ["ppo_lstm_sync", "ppo_lstm_sync_w1", "ppo_lstm_sync_w4", "ppo_lstm_sync_hard",
              "ppo_ctm", "ppo_ctm_gated"]   # Gate 1 candidates
-AGENT_OF = {"ppo_lstm_sync_w1": "ppo_lstm_sync", "ppo_lstm_sync_w4": "ppo_lstm_sync"}
+AGENT_OF = {"ppo_lstm_sync_w1": "ppo_lstm_sync", "ppo_lstm_sync_w4": "ppo_lstm_sync",
+            "ppo_lstm_sync_hard": "ppo_lstm_sync"}  # hard = no --lstm-skip-to-heads
 DELTA_PLUS1 = 1.0
 
 
