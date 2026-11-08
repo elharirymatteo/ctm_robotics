@@ -143,6 +143,7 @@ _N_ENVS: int = C.TRAIN.n_envs                # --n-envs (PPO/CPPO train envs)
 _CTM_POST_NORM: bool = True                  # --ctm-no-post-norm sets False
 _CTM_INIT: str = "default"                   # --ctm-init {default,scaled}
 _CTM_ENT_COEF: float | None = None           # --ctm-ent-coef (constant; disables the 0.1->0.005 anneal)
+_CTM_PPO: str = "ctm"                        # --ctm-ppo {ctm,lstm}: PPO config family for CTM arms
 _DEVICE: str = "cpu"                         # overridable via --device (e.g. cuda)
 
 def _ctm_kwargs():
@@ -249,16 +250,26 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
         print(f"  Params: {count_params(policy):,}")
         # n_steps=512 matches LSTM rollout length → same gradient estimate quality.
         # recurrent_seq_len=100 keeps BPTT tractable (rollout split into ~5 chunks).
-        ctm_ppo = C.PPOConfig(
-            lr=5e-4, gamma=C.PPO.gamma, gae_lambda=C.PPO.gae_lambda,
-            clip_eps=0.1, vf_coef=0.25,
-            ent_coef=0.1 if _CTM_ENT_COEF is None else _CTM_ENT_COEF,
-            max_grad_norm=C.CTM.max_grad_norm,
-            n_steps=_CTM_N_STEPS, n_epochs=1,
-            batch_size=C.PPO.batch_size, recurrent_seq_len=100,
-            target_kl=0.01,
-            ent_coef_final=0.005 if _CTM_ENT_COEF is None else None,
-            ent_anneal_fraction=0.5)
+        if _CTM_PPO == "lstm":
+            # Exact Phase 1 tuned-LSTM PPO config (lr 1e-3, clip 0.2, vf 0.5, ent 0.03,
+            # n_steps 512, 4 epochs, seq_len 16) — removes the stated CTM/LSTM asymmetry.
+            ctm_ppo = C.PPOConfig(
+                lr=1e-3, gamma=C.PPO.gamma, gae_lambda=C.PPO.gae_lambda,
+                clip_eps=C.PPO.clip_eps, vf_coef=C.PPO.vf_coef,
+                ent_coef=0.03 if _CTM_ENT_COEF is None else _CTM_ENT_COEF,
+                max_grad_norm=C.PPO.max_grad_norm, n_steps=512, n_epochs=4,
+                batch_size=C.PPO.batch_size, recurrent_seq_len=16)
+        else:
+            ctm_ppo = C.PPOConfig(
+                lr=5e-4, gamma=C.PPO.gamma, gae_lambda=C.PPO.gae_lambda,
+                clip_eps=0.1, vf_coef=0.25,
+                ent_coef=0.1 if _CTM_ENT_COEF is None else _CTM_ENT_COEF,
+                max_grad_norm=C.CTM.max_grad_norm,
+                n_steps=_CTM_N_STEPS, n_epochs=1,
+                batch_size=C.PPO.batch_size, recurrent_seq_len=100,
+                target_kl=0.01,
+                ent_coef_final=0.005 if _CTM_ENT_COEF is None else None,
+                ent_anneal_fraction=0.5)
         trainer = PPOTrainer(policy, train_env, ctm_ppo, tcfg,
                              is_recurrent=True, agent_name=agent_name)
 
@@ -527,6 +538,8 @@ def parse_args():
                    help="CTM PPO arms: disable post-NLM LayerNorm")
     p.add_argument("--ctm-ent-coef", type=float, default=None,
                    help="CTM PPO arms: constant entropy coef (default: 0.1 annealed to 0.005 over first half)")
+    p.add_argument("--ctm-ppo", choices=("ctm", "lstm"), default="ctm",
+                   help="CTM PPO arms: 'ctm' = established CTM config; 'lstm' = the tuned-LSTM Phase 1 config")
     p.add_argument("--ctm-init", choices=("default", "scaled"), default="default",
                    help="CTM PPO arms: weight init scheme (scaled = balanced gradient norms at init)")
     p.add_argument("--eval-every", type=int, default=None,
@@ -565,7 +578,7 @@ def main():
 
     # Apply ablation overrides to CTM kwargs
     global _CTM_OVERRIDES, _CTM_N_STEPS, _LSTM_N_EPOCHS
-    global _LSTM_HIDDEN, _LSTM_SEQ_LEN, _LSTM_LR, _SYNC_WINDOW, _CTM_POST_NORM, _CTM_INIT, _CTM_ENT_COEF, _DEVICE
+    global _LSTM_HIDDEN, _LSTM_SEQ_LEN, _LSTM_LR, _SYNC_WINDOW, _CTM_POST_NORM, _CTM_INIT, _CTM_ENT_COEF, _CTM_PPO, _DEVICE
     global _LSTM_HEAD_HIDDEN, _LSTM_ENCODER, _LSTM_SEPARATE_CRITIC, _LSTM_N_STEPS
     global _LSTM_ENT_COEF, _LSTM_MAX_GRAD_NORM, _N_ENVS, _LSTM_SHUFFLE, _LSTM_SKIP_TO_HEADS
     if args.ctm_n_ticks is not None:
@@ -588,6 +601,7 @@ def main():
         _CTM_POST_NORM = False
     _CTM_INIT = args.ctm_init
     _CTM_ENT_COEF = args.ctm_ent_coef
+    _CTM_PPO = args.ctm_ppo
     if args.lstm_head_hidden is not None:
         _LSTM_HEAD_HIDDEN = args.lstm_head_hidden
     if args.lstm_encoder is not None:
