@@ -10,13 +10,13 @@ TASK=${1:?usage: phase1_ctm_rerun.sh TASK STEPS}
 STEPS=${2:?usage: phase1_ctm_rerun.sh TASK STEPS}
 cd "$(dirname "$0")/.."
 PY=${PY:-.venv/bin/python}
-export PY TASK STEPS EVAL_EVERY
+export PY TASK STEPS EVAL_EVERY PYTHONUNBUFFERED=1
 { for A in ppo_ctm ppo_ctm_nosync ppo_ctm_gated; do for SEED in 42 123 456; do
     echo "$A $SEED ${A}_scaled"
     echo "$A $SEED ${A}_scaled_nopn --ctm-no-post-norm"
   done; done; } |
   xargs -P 18 -L 1 bash -c '
     OUT=results/phase1/$TASK/$2/s$1; mkdir -p "$OUT"
-    "$PY" run_comparison.py --agents $0 --envs "$TASK" --steps "$STEPS" --seed $1 \
+    nice -n "${NICE:-5}" "$PY" run_comparison.py --agents $0 --envs "$TASK" --steps "$STEPS" --seed $1 \
       --results-dir "$OUT" --no-ctm-analysis --device cpu --eval-every "${EVAL_EVERY:-100000}" \
       --ctm-n-steps 100 --ctm-init scaled "${@:3}" > "$OUT/train.log" 2>&1'
