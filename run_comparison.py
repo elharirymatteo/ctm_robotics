@@ -141,6 +141,7 @@ _LSTM_SHUFFLE: bool = False                  # --lstm-shuffle-chunks
 _LSTM_SKIP_TO_HEADS: bool = False            # --lstm-skip-to-heads
 _N_ENVS: int = C.TRAIN.n_envs                # --n-envs (PPO/CPPO train envs)
 _CTM_POST_NORM: bool = True                  # --ctm-no-post-norm sets False
+_CTM_INIT: str = "default"                   # --ctm-init {default,scaled}
 _DEVICE: str = "cpu"                         # overridable via --device (e.g. cuda)
 
 def _ctm_kwargs():
@@ -241,7 +242,7 @@ def train_agent(agent_name: str, env_id: str, total_steps: int,
 
     elif agent_name in ("ppo_ctm", "ppo_ctm_nosync", "ppo_ctm_gated"):
         policy = CTMActorCritic(obs_dim, action_dim, **_ctm_kwargs(),
-                                use_post_norm=_CTM_POST_NORM,
+                                use_post_norm=_CTM_POST_NORM, init_scheme=_CTM_INIT,
                                 readout="linear" if agent_name == "ppo_ctm_nosync" else "sync",
                                 gated=agent_name == "ppo_ctm_gated")
         print(f"  Params: {count_params(policy):,}")
@@ -520,6 +521,8 @@ def parse_args():
                    help="Number of parallel PPO/CPPO training envs (default TrainConfig.n_envs)")
     p.add_argument("--ctm-no-post-norm", action="store_true",
                    help="CTM PPO arms: disable post-NLM LayerNorm")
+    p.add_argument("--ctm-init", choices=("default", "scaled"), default="default",
+                   help="CTM PPO arms: weight init scheme (scaled = balanced gradient norms at init)")
     p.add_argument("--eval-every", type=int, default=None,
                    help="Override eval interval in env steps")
     p.add_argument("--device", default="cpu",
@@ -556,7 +559,7 @@ def main():
 
     # Apply ablation overrides to CTM kwargs
     global _CTM_OVERRIDES, _CTM_N_STEPS, _LSTM_N_EPOCHS
-    global _LSTM_HIDDEN, _LSTM_SEQ_LEN, _LSTM_LR, _SYNC_WINDOW, _CTM_POST_NORM, _DEVICE
+    global _LSTM_HIDDEN, _LSTM_SEQ_LEN, _LSTM_LR, _SYNC_WINDOW, _CTM_POST_NORM, _CTM_INIT, _DEVICE
     global _LSTM_HEAD_HIDDEN, _LSTM_ENCODER, _LSTM_SEPARATE_CRITIC, _LSTM_N_STEPS
     global _LSTM_ENT_COEF, _LSTM_MAX_GRAD_NORM, _N_ENVS, _LSTM_SHUFFLE, _LSTM_SKIP_TO_HEADS
     if args.ctm_n_ticks is not None:
@@ -577,6 +580,7 @@ def main():
         _SYNC_WINDOW = args.sync_window
     if args.ctm_no_post_norm:
         _CTM_POST_NORM = False
+    _CTM_INIT = args.ctm_init
     if args.lstm_head_hidden is not None:
         _LSTM_HEAD_HIDDEN = args.lstm_head_hidden
     if args.lstm_encoder is not None:

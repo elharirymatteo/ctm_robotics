@@ -277,7 +277,8 @@ class CTMActorCritic(nn.Module):
                  input_hidden: int = 64,
                  use_post_norm: bool = True,
                  readout: str = "sync",
-                 gated: bool = False):
+                 gated: bool = False,
+                 init_scheme: str = "default"):
         super().__init__()
         from .ctm_core import CTMCore
 
@@ -295,6 +296,7 @@ class CTMActorCritic(nn.Module):
             n_synch_out=n_synch_out, synch_window=synch_window, synch_decay=synch_decay,
             n_ticks=n_ticks, input_hidden=input_hidden,
             use_post_norm=use_post_norm, readout=readout, gated=gated,
+            init_scheme=init_scheme,
         )
 
         def _make_head(out_dim):

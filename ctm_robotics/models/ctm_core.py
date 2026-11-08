@@ -20,10 +20,33 @@ hidden_state = (pre_act_history, post_act_history_list)
 """
 
 from __future__ import annotations
+import math
 import torch
 import torch.nn as nn
 
 from .ctm import SynapseModel, NeuronLevelModels, SynchronizationHead
+
+
+def scaled_init(core: "CTMCore") -> None:
+    """Re-initialise backbone, synapse and NLMs so activations stay O(0.1-1).
+
+    Default init shrinks activations stage by stage (backbone gain 1 on small
+    obs, synapse gain 0.7, NLM fan-in bounds): raw NLM tanh outputs are ~1e-2
+    on FreeFlyer / ~1e-4 with a conv backbone. With post_norm the LayerNorm
+    rescales them ~50x and the NLM gradient norm is ~100x every other module's,
+    so the global clip starves backbone and heads; without post_norm the
+    quadratic sync head squares them and the policy is input-independent.
+    Orthogonal sqrt(2) in backbone and synapse, NLM w1 ~ U(-1, 1) and a 3x
+    wider w_out bound give balanced gradient norms at init (diagnostic 2026-11-08).
+    """
+    for mod in (core.backbone, core.synapse):
+        for m in mod.modules():
+            if isinstance(m, (nn.Linear, nn.Conv2d)):
+                nn.init.orthogonal_(m.weight, math.sqrt(2))
+                nn.init.zeros_(m.bias)
+    nn.init.uniform_(core.nlms.w1, -1.0, 1.0)
+    b = 3.0 / math.sqrt(core.nlms.w_out.shape[-1])
+    nn.init.uniform_(core.nlms.w_out, -b, b)
 
 
 class CTMCore(nn.Module):
@@ -46,6 +69,7 @@ class CTMCore(nn.Module):
         use_post_norm: bool = True,
         readout: str = "sync",
         gated: bool = False,
+        init_scheme: str = "default",
     ):
         """Args:
             use_post_norm: when True (default, matches L1) applies LayerNorm to
@@ -63,6 +87,9 @@ class CTMCore(nn.Module):
                 The carry replaces the last element of the post-act window,
                 so it alters the window used by the sync head (and the
                 post-act fed into the next env step).
+            init_scheme: "default" (historical init) or "scaled" (see
+                `scaled_init`). Checkpoints are unaffected: loading a
+                state_dict overwrites either init.
         """
         super().__init__()
         self.obs_dim = obs_dim
@@ -94,6 +121,11 @@ class CTMCore(nn.Module):
         if gated:
             self.gate = nn.Linear(2 * d_model, d_model)
             nn.init.constant_(self.gate.bias, 1.0)  # gate starts ~open
+
+        if init_scheme not in ("default", "scaled"):
+            raise ValueError(f"init_scheme must be 'default' or 'scaled', got {init_scheme!r}")
+        if init_scheme == "scaled":
+            scaled_init(self)
 
         self.last_sync_repr = None
         self.last_post_act_seq = None

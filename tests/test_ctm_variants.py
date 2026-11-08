@@ -38,3 +38,30 @@ def test_post_norm_passthrough():
 def test_variant_checkpoint_roundtrip(kw):
     sd = CTMActorCritic(4, 2, **kw, **KW).state_dict()
     CTMActorCritic(4, 2, **kw, **KW).load_state_dict(sd, strict=True)
+
+def _grad_norm(mod):
+    return sum(p.grad.pow(2).sum() for p in mod.parameters() if p.grad is not None).sqrt().item()
+
+@pytest.mark.parametrize("post_norm", [True, False])
+def test_scaled_init_balances_gradients_and_input_dependence(post_norm):
+    torch.manual_seed(0)
+    x = torch.randn(256, 18) * 0.4
+    norms = {}
+    for scheme in ("default", "scaled"):
+        m = CTMActorCritic(18, 7, use_post_norm=post_norm, init_scheme=scheme,
+                           d_model=128, synapse_hidden=64, synapse_depth=2, memory_length=20,
+                           nlm_hidden=4, nlm_depth=2, n_synch_out=16, synch_window=8,
+                           synch_decay=0.9, n_ticks=20, input_hidden=128)
+        logits, values, _ = m(x, m.init_hidden(256, torch.device("cpu")))
+        (logits.logsumexp(-1).mean() + values.pow(2).mean()).backward()
+        norms[scheme] = (_grad_norm(m.core.nlms) / max(_grad_norm(m.core.backbone), 1e-12),
+                         m.core.last_sync_repr.std(0).mean().item())
+    ratio, sync_std = norms["scaled"]
+    assert ratio < 10.0, f"NLM/backbone grad ratio {ratio}"
+    assert sync_std > 1e-2, f"sync batch-std {sync_std}"
+    if not post_norm:  # default init is input-independent here; scaled must beat it by orders of magnitude
+        assert sync_std > 100 * norms["default"][1]
+
+def test_scaled_init_checkpoint_roundtrip():
+    sd = CTMActorCritic(4, 2, init_scheme="scaled", **KW).state_dict()
+    CTMActorCritic(4, 2, **KW).load_state_dict(sd, strict=True)
