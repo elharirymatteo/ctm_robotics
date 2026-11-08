@@ -18,5 +18,5 @@ export PY TASK STEPS EVAL_EVERY
   xargs -P 18 -L 1 bash -c '
     OUT=results/phase1/$TASK/$2/s$1; mkdir -p "$OUT"
     "$PY" run_comparison.py --agents $0 --envs "$TASK" --steps "$STEPS" --seed $1 \
-      --results-dir "$OUT" --no-ctm-analysis --quiet --device cpu --eval-every "${EVAL_EVERY:-100000}" \
+      --results-dir "$OUT" --no-ctm-analysis --device cpu --eval-every "${EVAL_EVERY:-100000}" \
       --ctm-n-steps 100 --ctm-init scaled "${@:3}" > "$OUT/train.log" 2>&1'
