@@ -36,7 +36,7 @@ Identical to the Gate 1 curves (flat at the random-policy level, ~100 < no-op 22
 | cleanrl2/ctm_def_tb16 (default init, TBPTT 16) | 2×2 | 1.5M | 136 | 136 | 194 |
 | cleanrl2/ctm_nosync_scaled_tb1 | 2×2 | 1.5M | 279 | 279 | 211 |
 | cleanrl2/ctm_gated_scaled_tb1 | 2×2 | 1.5M | 266 | 260 | 296 |
-| cleanrl2/ctm_scaled_tb1_mlpcritic (stateless MLP critic) | 2×2 | 1.4M (running) | 300 | 300 | 338 |
+| cleanrl2/ctm_scaled_tb1_mlpcritic (stateless MLP critic) | 2×2 | 1.5M | 300 | 295 | 338 |
 | cleanrl2/ctm_scaled_tb1_4x4_gpu | 4×4 | 0.3M (running) | 257 | 257 | 215 |
 
 Reference: no-op 227, random ≈126, Gate 1 CTM 154–182 (3M).
