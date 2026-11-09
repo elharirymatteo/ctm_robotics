@@ -8,16 +8,20 @@ Question: is the Gate 1 result "CTM ≈ no-op" (`phase1_gate1_ff_tv_drop.md`: CT
 2. **PPO config.** CTM arms used lr 5e-4, clip 0.1, vf 0.25, ent 0.1→0.005, n_steps 100, 1 epoch, 4 envs; LSTM arms used lr 1e-3, clip 0.2, vf 0.5, ent 0.03, n_steps 512, 4 epochs, seq 16, 16 envs.
 3. **Update rule.** `PPOTrainer` takes a CTM-only path (`CTMActorCritic.ppo_loss_chunked`): one environment trajectory per gradient step, advantages re-normalised per trajectory, chunk 128 regardless of `recurrent_seq_len`, per-group clipping, KL early-stop across environments. LSTM arms use the batched `evaluate_actions` path. Under the LSTM config the CTM path diverges (NaN) inside the first rollout.
 
-## 2. Re-runs under the home-grown trainer (fixing 1 and part of 2)
+## 2. Re-runs under the home-grown trainer (fixing 1 and part of 2) — complete, 3M steps, 3 seeds each
 
-| arm (3 seeds unless noted) | setting | eval @ 0.6–0.9M |
-|---|---|---|
-| ppo_ctm / nosync / gated | scaled init, post_norm on | 89–125 |
-| ppo_ctm / nosync / gated | scaled init, post_norm off | 82–144 |
-| ppo_ctm | scaled init, ent 0.03 const, 16 envs | 97–111 |
-| (Gate 1) ppo_ctm, default init | | 90–135 at same steps |
+| arm | setting | best eval (mean ± sd) | final eval @3M (mean ± sd) |
+|---|---|---|---|
+| ppo_ctm | scaled init, post_norm on | 173 ± 20 | 139 ± 6 |
+| ppo_ctm | scaled init, post_norm off | 151 ± 8 | 137 ± 15 |
+| ppo_ctm_nosync | scaled init, post_norm on | 155 ± 18 | 113 ± 9 |
+| ppo_ctm_nosync | scaled init, post_norm off | 177 ± 21 | 160 ± 25 |
+| ppo_ctm_gated | scaled init, post_norm on | 156 ± 11 | 123 ± 11 |
+| ppo_ctm_gated | scaled init, post_norm off | 143 ± 6 | 125 ± 10 |
+| ppo_ctm | scaled init, ent 0.03 const, 16 envs | 124 ± 4 | 101 ± 3 |
+| (Gate 1) ppo_ctm / nosync / gated, default init | | — | 154 / 178 / 182 |
 
-Identical to the Gate 1 curves (flat at the random-policy level, ~100 < no-op 227) out to 0.9M steps. Fixing the init alone does not change the outcome under this trainer. Runs continue to 3M (dirs `results/phase1/ff_tv_drop/*_scaled*`, `ppo_ctm_scaled_ent03_e16`).
+Indistinguishable from the Gate 1 curves: every arm stays at the random-policy level (~100–180 < no-op 227) for the full 3M steps. Fixing the init alone (or the entropy/env-count settings) does not change the outcome under this trainer. Dirs `results/phase1/ff_tv_drop/*_scaled*`, `ppo_ctm_scaled_ent03_e16`.
 
 ## 3. Re-runs under a proven trainer (fixing 1–3)
 
