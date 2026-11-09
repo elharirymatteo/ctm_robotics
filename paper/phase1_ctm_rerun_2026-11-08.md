@@ -37,7 +37,8 @@ Identical to the Gate 1 curves (flat at the random-policy level, ~100 < no-op 22
 | cleanrl2/ctm_nosync_scaled_tb1 | 2×2 | 1.5M | 279 | 279 | 211 |
 | cleanrl2/ctm_gated_scaled_tb1 | 2×2 | 1.5M | 266 | 260 | 296 |
 | cleanrl2/ctm_scaled_tb1_mlpcritic (stateless MLP critic) | 2×2 | 1.5M | 300 | 295 | 338 |
-| cleanrl2/ctm_scaled_tb1_4x4_gpu | 4×4 | 0.3M (running) | 257 | 257 | 215 |
+| cleanrl2/ctm_scaled_tb1_4x4_gpu | 4×4 | 1.5M | 333 | 293 | 372 |
+| cleanrl2/ctm_def_tb1_4x4_gpu (default init) | 4×4 | 1.3M (running) | 327 | 327 | 389 |
 
 Reference: no-op 227, random ≈126, Gate 1 CTM 154–182 (3M).
 
@@ -45,5 +46,5 @@ Reference: no-op 227, random ≈126, Gate 1 CTM 154–182 (3M).
 
 - **The Gate 1 CTM negative is a trainer artifact.** Under the proven trainer every CTM arm with TBPTT 1 clears the no-op floor by 0.6–0.8M steps and at 1.5M sits at 262–300, on par with or above the LSTM and MLP trained with the identical recipe and budget (LSTM 289 at 1.5M, 321 at 3M; MLP 179 at 1.5M, 297 at 3M). Under the home-grown trainer the same policies stay at ~100 for 3M steps regardless of init.
 - **What CTM needs**: TBPTT 1 (no gradient across env steps through the CTM recurrence) — the LSTM is stable with TBPTT 16. Default vs scaled init makes no clear difference once the trainer is sound (286 vs 262, one seed).
-- **What is not shown**: parity with the full-recipe LSTM/MLP (613/558 at 3M, 4×4). The CTM 4×4 run is ~10× slower per step and has only reached 0.3M (257, already above the 2×2 CTM at the same step). Whether CTM reaches 600+ with the full recipe is open; 3 seeds and the decodability analysis (`phase1_collect` / `phase1_analyze`, which read the home-grown checkpoint format) have not been run on these policies.
+- **What is not shown**: parity with the full-recipe LSTM/MLP (613/558 at 3M, 4×4). The 4×4 CTM (scaled, TBPTT 1, 1.5M) reaches 329 by 0.4M and then plateaus at 255–333 (final 293, greedy up to 372); the 4×4 LSTM at the same step count was 382 and still climbing (613 at 3M). So under the proven trainer CTM learns the task above no-op quickly but, at 1.5M, sits ~90 below the LSTM and far below the 3M ceiling; whether it keeps improving past 1.5M is untested (CTM 4×4 runs at ~38 steps/s, 11 h per 1.5M). 3 seeds and the decodability analysis (`phase1_collect` / `phase1_analyze`, which read the home-grown checkpoint format) have not been run on these policies.
 - Consequence for the Gate 1 table: the `ppo_ctm*` return rows and the pR² values computed on those untrained policies should be marked as superseded; the readability question for CTM on FreeFlyer is unanswered, not negative.
