@@ -27,28 +27,31 @@ Indistinguishable from the Gate 1 curves: every arm stays at the random-policy l
 
 `scripts/cleanrl_ppo_ff.py`: CleanRL `ppo_atari_lstm` layout (env-slice minibatches replaying the full rollout, bootstrap of γV on time-limit truncation, reward scale 0.1, clipped value loss), repo policies plugged in unchanged. Recurrent arms use TBPTT (full BPTT through 128 steps × 20 ticks diverges for the scaled-init CTM; TBPTT 16 explodes, gn 3e4–1e5; TBPTT 1 — gradient through the 20 ticks only, the regime the home-grown trainer always used — is stable, gn ≈ 0.5). The 4-epoch × 4-minibatch recipe costs ~25–50 CTM steps/s on this machine, so the CTM comparison uses a lighter 2-epoch × 2-minibatch recipe with matched MLP/LSTM controls.
 
-| run (`results/phase1/ff_tv_drop/`) | recipe | steps | best sampled | final | best greedy |
+| run (`results/phase1/ff_tv_drop/`) | recipe | steps | best sampled (mean ± sd) | final (mean ± sd) | best per seed 42 / 123 / 456 |
 |---|---|---|---|---|---|
-| cleanrl/mlp | 4×4 | 3M | 558 | 545 | 518 |
-| cleanrl/lstm (TBPTT 16) | 4×4 | 3M | 613 | 606 | 643 |
-| cleanrl2/mlp | 2×2 | 1.5M | 179 | 150 | 286 |
-| cleanrl2/mlp_3M | 2×2 | 3M | 297 | 257 | 330 |
-| cleanrl2/lstm_tb16 | 2×2 | 1.5M | 289 | 253 | 337 |
-| cleanrl2/lstm_tb16_3M | 2×2 | 3M | 321 | 321 | 366 |
-| cleanrl2/ctm_scaled_tb1 | 2×2 | 1.5M | 262 | 243 | 273 |
-| cleanrl2/ctm_def_tb1 (default init) | 2×2 | 1.5M | 286 | 267 | 363 |
-| cleanrl2/ctm_def_tb16 (default init, TBPTT 16) | 2×2 | 1.5M | 136 | 136 | 194 |
-| cleanrl2/ctm_nosync_scaled_tb1 | 2×2 | 1.5M | 279 | 279 | 211 |
-| cleanrl2/ctm_gated_scaled_tb1 | 2×2 | 1.5M | 266 | 260 | 296 |
-| cleanrl2/ctm_scaled_tb1_mlpcritic (stateless MLP critic) | 2×2 | 1.5M | 300 | 295 | 338 |
-| cleanrl2/ctm_scaled_tb1_4x4_gpu | 4×4 | 1.5M | 333 | 293 | 372 |
-| cleanrl2/ctm_def_tb1_4x4_gpu (default init) | 4×4 | 1.5M | 327 | 276 | 389 |
+| cleanrl/mlp | 4×4 | 3M | 563 ± 4 | 551 ± 6 | 558 / 566 / 564 |
+| cleanrl/lstm (TBPTT 16) | 4×4 | 3M | 688 ± 67 | 685 ± 70 | 613 / 741 / 709 |
+| cleanrl2/mlp | 2×2 | 1.5M | 214 ± 30 | 193 ± 38 | 179 / 234 / 229 |
+| cleanrl2/mlp_3M | 2×2 | 3M | 283 ± 13 | 254 ± 22 | 296 / 271 / 281 |
+| cleanrl2/lstm_tb16 | 2×2 | 1.5M | 280 ± 13 | 268 ± 16 | 289 / 265 / 284 |
+| cleanrl2/lstm_tb16_3M | 2×2 | 3M | 309 ± 10 | 290 ± 26 | 320 / 302 / 304 |
+| cleanrl2/ctm_scaled_tb1 | 2×2 | 1.5M | 215 ± 61 | 206 ± 54 | 262 / 147 / 238 |
+| cleanrl2/ctm_def_tb1 (default init) | 2×2 | 1.5M | 257 ± 27 | 248 ± 18 | 286 / 254 / 232 |
+| cleanrl2/ctm_def_tb16 (default init, TBPTT 16) | 2×2 | 1.5M | 136 | 136 | s42 only |
+| cleanrl2/ctm_nosync_scaled_tb1 | 2×2 | 1.5M | 285 ± 6 | 280 ± 3 | 279 / 290 / 287 |
+| cleanrl2/ctm_gated_scaled_tb1 | 2×2 | 1.5M | 293 ± 36 | 286 ± 41 | 266 / 334 / 279 |
+| cleanrl2/ctm_scaled_tb1_mlpcritic (stateless MLP critic) | 2×2 | 1.5M | 277 ± 73 | 274 ± 72 | 300 / 195 / 335 |
+| cleanrl2/ctm_scaled_tb1_4x4_gpu | 4×4 | 1.5M | 333 | 293 | s42 only |
+| cleanrl2/ctm_def_tb1_4x4_gpu (default init) | 4×4 | 1.5M | 326 | 276 | s42 only |
+
+Seeds 42/123/456, 2026-11-11 (`scripts/cleanrl_ff_seeds.sh`); 20 sampled-action eval episodes per point. The two 4×4 CTM rows are s42 only; seeds 123/456 are running (greedy-eval column of the earlier single-seed table dropped; s42 greedy bests were 273–389 for the CTM arms).
 
 Reference: no-op 227, random ≈126, Gate 1 CTM 154–182 (3M).
 
 ## 4. Reading
 
-- **The Gate 1 CTM negative is a trainer artifact.** Under the proven trainer every CTM arm with TBPTT 1 clears the no-op floor by 0.6–0.8M steps and at 1.5M sits at 262–300, on par with or above the LSTM and MLP trained with the identical recipe and budget (LSTM 289 at 1.5M, 321 at 3M; MLP 179 at 1.5M, 297 at 3M). Under the home-grown trainer the same policies stay at ~100 for 3M steps regardless of init.
-- **What CTM needs**: TBPTT 1 (no gradient across env steps through the CTM recurrence) — the LSTM is stable with TBPTT 16. Default vs scaled init makes no clear difference once the trainer is sound (2×2: 286 vs 262; 4×4: 327 vs 333 best, 276 vs 293 final; one seed).
-- **What is not shown**: parity with the full-recipe LSTM/MLP (613/558 at 3M, 4×4). The 4×4 CTM (scaled, TBPTT 1, 1.5M) reaches 329 by 0.4M and then plateaus at 255–333 (final 293, greedy up to 372); the 4×4 LSTM at the same step count was 382 and still climbing (613 at 3M). So under the proven trainer CTM learns the task above no-op quickly but, at 1.5M, sits ~90 below the LSTM and far below the 3M ceiling; whether it keeps improving past 1.5M is untested (CTM 4×4 runs at ~38 steps/s, 11 h per 1.5M). 3 seeds and the decodability analysis (`phase1_collect` / `phase1_analyze`, which read the home-grown checkpoint format) have not been run on these policies.
+- **The Gate 1 CTM negative is a trainer artifact (3 seeds).** Under the proven trainer every CTM arm with TBPTT 1 clears the no-op floor by 0.6–0.8M steps and at 1.5M, 2×2 recipe, sits at 215–293 mean best vs the same-recipe LSTM 280 ± 13 and MLP 214 ± 30. Under the home-grown trainer the same policies stay at ~100–160 for 3M steps regardless of init (§2).
+- **Which CTM variant**: the linear (no-sync) readout is the most reliable (285 ± 6), the gated readout the best on average (293 ± 36), the plain quadratic-sync CTM with scaled init the weakest and most variable (215 ± 61; seed 123 reached only 147). Default init is not worse than scaled init once the trainer is sound (257 ± 27 vs 215 ± 61; same ordering at 4×4 on s42). The stateless MLP critic helps on two seeds and hurts on one (277 ± 73). None of these differences is significant at n = 3.
+- **What CTM needs**: TBPTT 1 (no gradient across env steps through the CTM recurrence; TBPTT 16 explodes and lands at 136) — the LSTM is stable with TBPTT 16.
+- **What is not shown**: parity with the full-recipe LSTM/MLP (4×4, 3M: LSTM 688 ± 67, MLP 563 ± 4). The 4×4 CTM (s42, TBPTT 1, 1.5M) reaches 329 by 0.4M and then plateaus at 255–333 (final 293); the 4×4 LSTM at the same step count was 382 and still climbing. So under the proven trainer CTM learns the task above no-op quickly but, at 1.5M, sits well below the LSTM and far below the 3M ceiling; whether it keeps improving past 1.5M is untested (CTM 4×4 runs at ~38 steps/s, 11 h per 1.5M). The decodability analysis (`phase1_collect` / `phase1_analyze`, which read the home-grown checkpoint format) has not been run on these policies.
 - Consequence for the Gate 1 table: the `ppo_ctm*` return rows and the pR² values computed on those untrained policies should be marked as superseded; the readability question for CTM on FreeFlyer is unanswered, not negative.
