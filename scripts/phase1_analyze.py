@@ -7,6 +7,10 @@ scripts/phase1_analyze.py — Phase 1 Gate 1 analysis
 
 Expects runs at {results_root}/{task}/{arm}/s{seed}/{agent}_{env}.pt (+ _evals.pt),
 where agent == arm except ppo_lstm_sync_w1/_w4 (agent ppo_lstm_sync, W read from ckpt).
+CleanRL runs (scripts/cleanrl_ppo_ff.py) are supported via --arm-dirs ARM=DIR and --env, e.g.
+    --results-root results/phase1/ff_tv_drop --task cleanrl2 --env ff_tv_drop \
+    --arm-dirs ppo_mlp=mlp ppo_lstm=lstm_tb16 ppo_ctm=ctm_scaled_tb1 ...
+(matched checkpoints come from evals.pt, or only {best, final} for runs trained before it existed).
 Writes the JSON to --out and a markdown table gate1.md next to it.
 Gate 1 uses partial R² = ΔR² / (1 − R²_vis) (spec §2); raw ΔR² and R²_vis are reported.
 Missing (arm, seed) runs are listed under "missing"; arms are analysed over the
@@ -24,7 +28,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from phase1_collect import load_policy, load_evals, collect  # noqa: E402
+from phase1_collect import load_policy, load_evals, collect, is_cleanrl  # noqa: E402
 from run_comparison import ENV_MAP  # noqa: E402
 from ctm_robotics.envs.freeflyer import META  # noqa: E402
 from ctm_robotics.analysis.decodability import (  # noqa: E402
@@ -108,12 +112,18 @@ def main():
     p.add_argument("--seeds", type=int, nargs="+", default=[42, 123, 456])
     p.add_argument("--n-steps", type=int, default=10_000)
     p.add_argument("--out", required=True)
+    p.add_argument("--env", default=None,
+                   help="ENV_MAP key if --task is only a directory name (e.g. --task cleanrl2 --env ff_tv_drop)")
+    p.add_argument("--arm-dirs", nargs="*", default=[], metavar="ARM=DIR",
+                   help="run directory per arm, e.g. ppo_lstm=lstm_tb16 ppo_ctm=ctm_scaled_tb1 "
+                        "(CleanRL layouts are detected from best.pt)")
     a = p.parse_args()
     torch.set_num_threads(1)
-    env_id = ENV_MAP[a.task]
-    run_dir = lambda arm, s: os.path.join(a.results_root, a.task, arm, f"s{s}")  # noqa: E731
+    env_id = ENV_MAP[a.env or a.task]
+    dir_of = dict(kv.split("=", 1) for kv in a.arm_dirs)
+    run_dir = lambda arm, s: os.path.join(a.results_root, a.task, dir_of.get(arm, arm), f"s{s}")  # noqa: E731
     exists = lambda arm, s: os.path.exists(os.path.join(  # noqa: E731
-        run_dir(arm, s), f"{AGENT_OF.get(arm, arm)}_{env_id.replace('-', '_')}.pt"))
+        run_dir(arm, s), f"{AGENT_OF.get(arm, arm)}_{env_id.replace('-', '_')}.pt")) or is_cleanrl(run_dir(arm, s))
     seeds_of = {arm: [s for s in a.seeds if exists(arm, s)] for arm in ["ppo_mlp"] + REPR_ARMS}
     missing = [[arm, s] for arm, ss in seeds_of.items() for s in a.seeds if s not in ss]
     if missing:

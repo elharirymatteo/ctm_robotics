@@ -7,6 +7,8 @@ representation alongside ground-truth observations for decodability analysis.
 
 Architecture sizes (LSTM hidden, sync window, CTM post_norm) are read back from
 the checkpoint's state dict, so no training flags need to be repeated.
+Runs trained with scripts/cleanrl_ppo_ff.py (best.pt / final.pt / evals.pt in --results-dir)
+are detected automatically; --agent still names the arm (ppo_lstm, ppo_ctm, ...).
 
 Rollouts use a fixed env/action-sampling seed (default 0, also what
 phase1_analyze.py uses) so every arm and checkpoint is evaluated on the same
@@ -33,19 +35,50 @@ CTM_ARMS = ("ppo_ctm", "ppo_ctm_nosync", "ppo_ctm_gated")
 LSTM_SYNC_ARMS = ("ppo_lstm_lin16", "ppo_lstm_sync")
 
 
+def is_cleanrl(results_dir):
+    """CleanRL layout (scripts/cleanrl_ppo_ff.py): best.pt / final.pt / curve.json [/ evals.pt]."""
+    return os.path.exists(os.path.join(results_dir, "best.pt"))
+
+
+def _unwrap(sd):
+    """Strip the cleanrl_ppo_ff adapter prefixes (TwoTrunk actor_net., StatelessWrap/LSTMWrap inner.)."""
+    if any(k.startswith("actor_net.") for k in sd):
+        sd = {k[len("actor_net."):]: v for k, v in sd.items() if k.startswith("actor_net.")}
+    if all(k.startswith("inner.") for k in sd):
+        sd = {k[len("inner."):]: v for k, v in sd.items()}
+    # CTMActorCritic.state_dict() strips "core." only when called at top level; nested saves keep it
+    return {(k[len("core."):] if k.startswith("core.") else k): v for k, v in sd.items()}
+
+
 def ckpt_path(results_dir, agent, env_id):
+    if is_cleanrl(results_dir):
+        return os.path.join(results_dir, "best.pt")
     return os.path.join(results_dir, f"{agent}_{env_id.replace('-', '_')}.pt")
 
 
 def load_evals(results_dir, agent, env_id):
+    """[{step, ret, policy_state}, ...]. CleanRL runs without evals.pt fall back to {best, final}."""
+    if is_cleanrl(results_dir):
+        ev = os.path.join(results_dir, "evals.pt")
+        if os.path.exists(ev):
+            evals = torch.load(ev, map_location="cpu", weights_only=False)["eval_checkpoints"]
+        else:
+            best = torch.load(os.path.join(results_dir, "best.pt"), map_location="cpu", weights_only=False)
+            final = torch.load(os.path.join(results_dir, "final.pt"), map_location="cpu", weights_only=False)
+            with open(os.path.join(results_dir, "curve.json")) as f:
+                final_ret = json.load(f)["returns"][-1]
+            evals = [{"step": best["step"], "ret": best["return"], "policy_state": best["policy_state"]},
+                     {"step": final["step"], "ret": final_ret, "policy_state": final["policy_state"]}]
+        return [dict(e, policy_state=_unwrap(e["policy_state"])) for e in evals]
     path = ckpt_path(results_dir, agent, env_id)[:-3] + "_evals.pt"
     return torch.load(path, map_location="cpu", weights_only=False)["eval_checkpoints"]
 
 
 def _select_state(results_dir, agent, env_id, ckpt):
     if ckpt == "best":
-        return torch.load(ckpt_path(results_dir, agent, env_id), map_location="cpu",
-                          weights_only=False)["policy_state"]
+        sd = torch.load(ckpt_path(results_dir, agent, env_id), map_location="cpu",
+                        weights_only=False)["policy_state"]
+        return _unwrap(sd) if is_cleanrl(results_dir) else sd
     assert ckpt.startswith("matched:"), ckpt
     evals = load_evals(results_dir, agent, env_id)
     return evals[_closest(evals, float(ckpt.split(":", 1)[1]))]["policy_state"]
