@@ -55,3 +55,21 @@ Reference: no-op 227, random ≈126, Gate 1 CTM 154–182 (3M).
 - **What CTM needs**: TBPTT 1 (no gradient across env steps through the CTM recurrence; TBPTT 16 explodes and lands at 136) — the LSTM is stable with TBPTT 16.
 - **What is not shown**: parity with the full-recipe LSTM/MLP (4×4, 3M: LSTM 688 ± 67, MLP 563 ± 4). The 4×4 CTM at 1.5M (TBPTT 1, 3 seeds) reaches 328 ± 7 best / 280 ± 20 final with scaled init and 335 ± 53 / 296 ± 26 with default init, while the 4×4 LSTM within the same first 1.5M steps had already reached 454 ± 117 and the MLP 367 ± 12. The CTM typically plateaus from ~0.4M (best-eval step well before 1.5M, final below best on 5 of 6 runs). So under the proven trainer CTM learns the task above no-op quickly but, at equal steps and recipe, sits ~100–150 below the LSTM; whether it keeps improving past 1.5M is untested (CTM 4×4 runs at ~38 steps/s alone, 11 h per 1.5M). The decodability analysis (`phase1_collect` / `phase1_analyze`, which read the home-grown checkpoint format) has not been run on these policies.
 - Consequence for the Gate 1 table: the `ppo_ctm*` return rows and the pR² values computed on those untrained policies should be marked as superseded; the readability question for CTM on FreeFlyer is unanswered, not negative.
+
+## 5. Decodability of the trained CTM policies (2026-11-12)
+
+Gate 1 decodability analysis (`scripts/phase1_analyze.py`, now reading CleanRL checkpoints) re-run on the 2×2-recipe policies of §3 — the first time the CTM readability question is asked of CTM policies that actually learned the task. Same protocol as `paper/phase1_gate1_ff_tv_drop.md`: 10k-step rollouts on a fixed env seed, hidden velocity {vx_b, vy_b, ω} regressed from the representation on masked steps only (velocity not shown), pR² = ΔR² / (1 − R²_vis); the control is a PCA-16 of the LSTM's 64-d h_t. Matched-checkpoint pool for these runs is {best, final} only (per-eval checkpoints are saved from commit b5279f7 onward). Outputs: `results/phase1/ff_tv_drop/cleanrl2/gate1_scaled/`, `gate1_def/`.
+
+| representation (2×2, 1.5M, 3 seeds) | return | pR² best | pR² matched | ctrl PCA-16 pR² (matched) | MLP-probe R² | sign-cons. δ=+1 | Gate 1 |
+|---|---|---|---|---|---|---|---|
+| LSTM h_t (64-d) | 280 ± 10 | 0.528 | — | — | 0.911 | 0.828 | — |
+| PCA-16 of LSTM h_t | | 0.289 | | | | | |
+| random-16 of LSTM h_t | | 0.268 | | | | | |
+| CTM sync (16-d), scaled init | 215 ± 50 | 0.084 | 0.084 | 0.265 | 0.147 | 0.629 | fail |
+| CTM sync (16-d), default init | 257 ± 22 | 0.108 | 0.108 | 0.289 | 0.474 | 0.530 | fail |
+| CTM linear readout (no sync) | 285 ± 5 | 0.048 | 0.038 | 0.289 | 0.237 | 0.479 | — |
+| CTM gated sync | 293 ± 29 | 0.074 | 0.074 | 0.265 | 0.285 | 0.485 | fail |
+
+Per-tick ΔR² of the sync representation (mean over seeds, ticks 1→20): scaled init 0.059 → 0.075, default init 0.048 → 0.092 — a weak monotone rise within the tick loop, on a low base.
+
+**Reading.** With CTM policies that perform at the level of the same-recipe LSTM, the Gate 1 readability result does *not* change: the 16-d synchrony representation carries little linearly decodable velocity (pR² 0.05–0.11) — below a 16-d PCA, and even a random 16-d projection, of the LSTM's hidden state (0.29 / 0.27) and far below the raw LSTM h_t (0.53) — and little nonlinearly decodable velocity either (MLP probe 0.15–0.47 vs 0.91). The gated and linear readouts are no better. Caveats: light recipe (returns ~280, not the ~700 of the 4×4 3M LSTM); matched pool of two checkpoints; the 2×2 LSTM's h_t is more readable (0.53) than the Gate 1 4×4 LSTM's (0.30). The Gate 1 NO-GO for CTM therefore stands on its merits, with the earlier trainer artifact removed: the L1 CartPole result (sync readout readable) does not transfer to FreeFlyer-Drop. Open: the same analysis on the 4×4 3M CTM runs now training (with full matched pools against `cleanrl/lstm_ck`).
