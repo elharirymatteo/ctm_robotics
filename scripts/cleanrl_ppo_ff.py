@@ -229,6 +229,7 @@ def main():
     log(f"env {env_id} obs_dim {obs_dim} n_actions {n_actions} params {sum(p.numel() for p in agent.parameters())}")
 
     batch_size = args.num_envs * args.num_steps
+    eval_ckpts = []
     envs_per_mb = args.num_envs // args.num_minibatches
     num_updates = args.total_steps // batch_size
 
@@ -389,6 +390,10 @@ def main():
                 best = m
                 torch.save({"policy_state": agent.state_dict(), "args": vars(args),
                             "step": global_step, "return": m}, os.path.join(args.out, "best.pt"))
+            # every eval checkpoint (for return-matched decodability analysis, phase1_analyze.py)
+            eval_ckpts.append({"step": global_step, "ret": m, "greedy": g,
+                               "policy_state": {k: v.detach().cpu().clone() for k, v in agent.state_dict().items()}})
+            torch.save({"eval_checkpoints": eval_ckpts, "args": vars(args)}, os.path.join(args.out, "evals.pt"))
             with open(os.path.join(args.out, "curve.json"), "w") as f:
                 json.dump(curve, f)
 
