@@ -131,7 +131,7 @@ Step budgets are set by the builder after a timing pass; "~3 weeks" is a soft ta
 
 **Open decision — PO formulation for TrackVel.** Options: (i) *intermittent velocity sensing*: velocity dims visible with probability p per step (else zeroed + flag); memory carries/integrates the belief across dropouts; realistic (sensor dropout), smooth difficulty knob, directly comparable to Neural Co-state Policies' 50 % masking, trivial to port to IsaacLab/hardware; ΔR² evaluated on masked steps. (ii) coarser control step (dt 0.5 s, 50-step segments) so per-step position change is ~2 % of range, as in CartPole-PO. (iii) keep position-only and accept a weak LSTM baseline (not recommended: Gate 1 return criterion becomes vacuous). Controller recommendation: (i), keeping (ii) as the "hard" supplementary condition.
 
-**Gate 1 result (2026-11-05, FreeFlyer-TrackVel-Drop, 3M steps, 3 seeds, masked steps). Verdict: NO-GO — no synchrony arm passes.** Full table: `paper/phase1_gate1_ff_tv_drop.md` / `.json`.
+**Gate 1 result (2026-11-05, FreeFlyer-TrackVel-Drop, 3M steps, 3 seeds, masked steps; CTM rows finalised 2026-11-13). Verdict: NO-GO — no synchrony arm passes.** Full table: `paper/phase1_gate1_ff_tv_drop.md` / `.json`; CTM re-examination: `paper/phase1_ctm_rerun_2026-11-08.md`.
 
 | arm | return | pR² (ridge) | ctrl pR² (PCA-16 h_t) | MLP-probe R² | sign-cons. |
 |---|---|---|---|---|---|
@@ -142,15 +142,20 @@ Step budgets are set by the builder after a timing pass; "~3 weeks" is a soft ta
 | LSTM+Sync W1 (soft) | 669 ± 13 | 0.061 | 0.102 | 0.774 | 0.50 |
 | LSTM+Sync W4 (soft) | 635 ± 9 | 0.080 | 0.120 | 0.768 | 0.53 |
 | LSTM+Sync W8 (hard) | 200 ± 24 | 0.136 | 0.261 | 0.647 | 0.73 |
-| CTM | 154 ± 18 | 0.024 | 0.305 | 0.181 | 0.44 |
-| CTM-noSync | 178 ± 17 | 0.059 | 0.305 | 0.344 | 0.62 |
-| CTM-gated | 182 ± 10 | 0.084 | 0.305 | 0.354 | 0.31 |
+| CTM (home-grown trainer, superseded¹) | 154 ± 18 | 0.024 | 0.305 | 0.181 | 0.44 |
+| CTM-noSync (superseded¹) | 178 ± 17 | 0.059 | 0.305 | 0.344 | 0.62 |
+| CTM-gated (superseded¹) | 182 ± 10 | 0.084 | 0.305 | 0.354 | 0.31 |
+| **CTM, CleanRL PPO, 4×4 3M, scaled init¹** | 371 ± 37 | 0.095 | 0.261 | 0.562 | 0.79 |
+| **CTM, CleanRL PPO, 4×4 3M, default init¹** | 407 ± 96 | 0.161 | 0.250 | 0.715 | 0.55 |
+| LSTM, CleanRL PPO, 4×4 3M (control for ¹) | 688 ± 66 | 0.215 (matched ckpts 0.37–0.43) | 0.138 | 0.846 | 0.87 |
 
 Reference returns: no-op 227, random 126, greedy oracle 1056.
 
-Reading: (1) the synchrony readout makes the belief *less* linearly readable than a 16-d PCA of h_t at matched performance (0.06–0.09 vs 0.10–0.14), although nonlinear probes recover it (0.77–0.78 vs 0.89) — the sync readout encodes velocity, but quadratically, not linearly. (2) As the sole bottleneck (hard variant) the readout does not train in this PPO stack (200 ≈ no-op). (3) CTM-family arms do not learn the task at 3M steps (≈ no-op), replicating the Pingu-PO failure on a gym proxy; gating does not fix it. (4) The raw 64-d LSTM hidden state is the most linearly readable belief here (pR² 0.30). The spec's "nothing passes" branch applies: write Phase 1 up as a diagnostic (workshop-length) result; Phases 2–3 as designed are not justified by this evidence.
+Reading: (1) the synchrony readout makes the belief *less* linearly readable than a 16-d PCA of h_t at matched performance (0.06–0.09 vs 0.10–0.14), although nonlinear probes recover it (0.77–0.78 vs 0.89) — the sync readout encodes velocity, but quadratically, not linearly. (2) As the sole bottleneck (hard variant) the readout does not train in this PPO stack (200 ≈ no-op). (3) *Revised 2026-11-13:* the original CTM ≈ no-op rows were a trainer artifact (the home-grown PPO's CTM-only update path; see ¹). Under a CleanRL-layout PPO with TBPTT 1 the CTM learns (371–407 at 3M, 4×4) but stays at 0.54–0.59× the LSTM and its 16-d synchrony state is *less* linearly readable than a PCA-16 of the return-matched LSTM h_t (pR² 0.10 / 0.16 vs 0.25–0.26; MLP probe 0.56 / 0.72 vs 0.85). Both Gate 1 criteria fail for CTM on the merits; gating and a linear (no-sync) readout do not help (2×2 recipe: pR² 0.07 / 0.05). (4) The raw 64-d LSTM hidden state is the most linearly readable belief here (pR² 0.30). The spec's "nothing passes" branch applies: write Phase 1 up as a diagnostic (workshop-length) result; Phases 2–3 as designed are not justified by this evidence.
 
-Caveats: single task; LSTM baseline at 0.92× MLP (MLP exploits the ≈50 % visible steps); all PPO arms share one trainer whose recurrent path needed tuning (see §0.3 and the ledger); CTM used the previously established config without a sweep on this task.
+Caveats: single task; LSTM baseline at 0.92× MLP (MLP exploits the ≈50 % visible steps); all LSTM-family PPO arms share one trainer whose recurrent path needed tuning (see §0.3 and the ledger); CTM rows ¹ come from a second trainer (below).
+
+¹ **CTM addendum (2026-11-08 → 2026-11-13).** The home-grown trainer used a separate CTM-only update path (one trajectory per gradient step, per-trajectory advantage renormalisation, KL early-stop) that keeps every CTM variant at random level for 3M steps regardless of init; 21 reruns with the gradient-flow init fix (`init_scheme="scaled"`) confirmed init alone is not the blocker. `scripts/cleanrl_ppo_ff.py` (CleanRL `ppo_atari_lstm` layout, repo policies as plugins, TBPTT 1 for CTM) was then run for MLP / LSTM / CTM × seeds 42/123/456: at a light 2×2 recipe (1.5M) CTM ≈ LSTM (257–293 vs 280 ± 13; scaled-init sync 215 ± 61); at the full 4×4 recipe (3M) CTM 371 ± 37 (scaled) / 407 ± 96 (default) vs LSTM 688 ± 66 and MLP 563 ± 4, plateauing slowly from ~0.4M. Decodability (same protocol, full return-matched checkpoint pools from `evals.pt`): rows above; per-tick ΔR² rises weakly within the 20-tick loop (0.04 → 0.07 / 0.06 → 0.12). The 4×4 LSTM's best-checkpoint h_t is itself less linearly readable (0.215, R²_vis 0.56) than its mid-training checkpoints (0.37–0.43) or the 2×2 LSTM (0.53): the better the policy, the more velocity the position-only observation already predicts. Outputs: `results/phase1/ff_tv_drop/cleanrl{,2}/`, `cleanrl2/gate1_{scaled,def,4x4_scaled,4x4_def}/`. Phase 1 CTM question closed; the L1 CartPole readability result does not transfer to FreeFlyer-Drop.
 
 ### Phase 2 — IsaacLab Pingu (GPU; ~3 weeks after GPU is free) — NOT TRIGGERED (Gate 1 NO-GO)
 
